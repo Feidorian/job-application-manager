@@ -96,6 +96,7 @@ export default function SettingsPage() {
   // AI Settings state
   const [llmUrl, setLlmUrl] = useState("");
   const [llmApiMode, setLlmApiMode] = useState<"openai" | "ollama">("openai");
+  const [streaming, setStreaming] = useState(true);
   const [visionModel, setVisionModel] = useState("");
   const [textModel, setTextModel] = useState("");
   const [temperature, setTemperature] = useState(0);
@@ -134,6 +135,7 @@ export default function SettingsPage() {
     if (llmConfig) {
       setLlmUrl(llmConfig.url);
       setLlmApiMode(llmConfig.api_mode);
+      setStreaming(llmConfig.streaming);
       setVisionModel(llmConfig.vision_model);
       setTextModel(llmConfig.text_model);
       setTemperature(llmConfig.temperature);
@@ -596,6 +598,33 @@ export default function SettingsPage() {
                     </div>
                     <Button
                       onClick={() => handleSaveLlmConfig({ api_mode: llmApiMode })}
+                      disabled={updateLlmConfigMutation.isPending}
+                    >
+                      Save
+                    </Button>
+                  </div>
+
+                  <div className="flex items-end gap-4">
+                    <div className="flex-1 space-y-2">
+                      <Label>Provider Streaming</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Enable for token-by-token responses, disable for one-shot responses
+                      </p>
+                      <Select
+                        value={streaming ? "true" : "false"}
+                        onValueChange={(value) => setStreaming(value === "true")}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="true">On</SelectItem>
+                          <SelectItem value="false">Off</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Button
+                      onClick={() => handleSaveLlmConfig({ streaming })}
                       disabled={updateLlmConfigMutation.isPending}
                     >
                       Save

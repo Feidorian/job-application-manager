@@ -49,6 +49,7 @@ class LLMConfig:
     server: ServerConfig = field(default_factory=ServerConfig)
     models: ModelsConfig = field(default_factory=ModelsConfig)
     api_mode: str = "ollama"
+    streaming: bool = True
     endpoints: dict = field(default_factory=dict)
     analysis: AnalysisConfig = field(default_factory=AnalysisConfig)
 
@@ -136,10 +137,17 @@ def _parse_config(data: dict) -> LLMConfig:
         concurrency=analysis_data.get("concurrency", 2),
     )
 
+    raw_streaming = data.get("streaming", True)
+    if isinstance(raw_streaming, str):
+        streaming = raw_streaming.lower() == "true"
+    else:
+        streaming = bool(raw_streaming)
+
     return LLMConfig(
         server=server,
         models=models,
         api_mode=data.get("api_mode", "ollama"),
+        streaming=streaming,
         endpoints=data.get("endpoints", {}),
         analysis=analysis,
     )

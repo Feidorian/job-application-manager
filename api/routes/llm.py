@@ -42,6 +42,13 @@ async def get_llm_config_endpoint():
     vision_model = config_service.get("ollama_model") or llm_config.vision_model
     text_model = config_service.get("ollama_text_model") or llm_config.text_model
     api_mode = config_service.get("llm_api_mode") or llm_config.api_mode
+    streaming = config_service.get("llm_streaming")
+    if streaming is None:
+        streaming = llm_config.streaming
+    elif isinstance(streaming, str):
+        streaming = streaming.lower() == "true"
+    else:
+        streaming = bool(streaming)
     temperature = float(config_service.get("llm_temperature") or 0)
     max_tokens = int(config_service.get("llm_max_tokens") or 1024)
     concurrency = int(config_service.get("llm_concurrency") or llm_config.analysis.concurrency)
@@ -49,6 +56,7 @@ async def get_llm_config_endpoint():
     return LLMConfigResponse(
         url=url,
         api_mode=api_mode,
+        streaming=streaming,
         vision_model=vision_model,
         text_model=text_model,
         temperature=temperature,
@@ -69,6 +77,8 @@ async def update_llm_config_endpoint(request: LLMConfigUpdateRequest):
         if request.api_mode not in ("openai", "ollama"):
             raise HTTPException(status_code=400, detail="api_mode must be 'openai' or 'ollama'")
         config_service.set("llm_api_mode", request.api_mode)
+    if request.streaming is not None:
+        config_service.set("llm_streaming", request.streaming)
     if request.vision_model is not None:
         config_service.set("ollama_model", request.vision_model)
     if request.text_model is not None:

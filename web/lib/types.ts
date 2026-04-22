@@ -396,6 +396,7 @@ export interface LLMStatus {
 export interface LLMConfig {
   url: string;
   api_mode: "openai" | "ollama";
+  streaming: boolean;
   vision_model: string;
   text_model: string;
   temperature: number;
@@ -406,6 +407,7 @@ export interface LLMConfig {
 export interface LLMConfigUpdate {
   url?: string;
   api_mode?: "openai" | "ollama";
+  streaming?: boolean;
   vision_model?: string;
   text_model?: string;
   temperature?: number;

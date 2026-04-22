@@ -462,6 +462,7 @@ class LLMConfigResponse(BaseModel):
     """Response model for LLM configuration"""
     url: str
     api_mode: str  # "openai" or "ollama"
+    streaming: bool
     vision_model: str
     text_model: str
     temperature: float
@@ -473,6 +474,7 @@ class LLMConfigUpdateRequest(BaseModel):
     """Request model for updating LLM configuration"""
     url: Optional[str] = None
     api_mode: Optional[str] = None
+    streaming: Optional[bool] = None
     vision_model: Optional[str] = None
     text_model: Optional[str] = None
     temperature: Optional[float] = None

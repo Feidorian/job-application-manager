@@ -233,6 +233,14 @@ OUTPUT FORMAT (JSON ONLY)
         max_tok_str = self.config_service.get("llm_max_tokens")
         self.max_tokens = int(max_tok_str) if max_tok_str else 1024
 
+        stream_value = self.config_service.get("llm_streaming")
+        if stream_value is None:
+            self.streaming = llm_config.streaming
+        elif isinstance(stream_value, str):
+            self.streaming = stream_value.lower() == "true"
+        else:
+            self.streaming = bool(stream_value)
+
         # Concurrency setting for parallel job analysis
         concurrency_str = self.config_service.get("llm_concurrency")
         self.concurrency = int(concurrency_str) if concurrency_str else llm_config.analysis.concurrency
@@ -583,7 +591,7 @@ OUTPUT FORMAT (JSON ONLY)
             payload = {
                 "model": self.text_model,
                 "messages": [{"role": "user", "content": prompt}],
-                "stream": True,
+                "stream": self.streaming,
                 "temperature": self.temperature,
                 "max_tokens": self.max_tokens,
             }
@@ -591,7 +599,7 @@ OUTPUT FORMAT (JSON ONLY)
             payload = {
                 "model": self.text_model,
                 "prompt": prompt,
-                "stream": True,
+                "stream": self.streaming,
                 "options": {
                     "temperature": self.temperature,
                     "num_predict": self.max_tokens,
@@ -602,44 +610,68 @@ OUTPUT FORMAT (JSON ONLY)
 
         try:
             async with httpx.AsyncClient(timeout=stream_timeout) as client:
-                async with client.stream(
-                    "POST",
-                    self._get_generate_endpoint(),
-                    json=payload,
-                ) as response:
-                    if response.status_code != 200:
-                        error_text = await response.aread()
-                        logger.error(f"LLM error: {response.status_code} - {error_text.decode()}")
-                        return None
+                if self.streaming:
+                    async with client.stream(
+                        "POST",
+                        self._get_generate_endpoint(),
+                        json=payload,
+                    ) as response:
+                        if response.status_code != 200:
+                            error_text = await response.aread()
+                            logger.error(f"LLM error: {response.status_code} - {error_text.decode()}")
+                            return None
 
-                    full_response = ""
-                    async for line in response.aiter_lines():
-                        if line:
-                            # Handle OpenAI SSE format
-                            if self.api_mode == "openai":
-                                if line.startswith("data: "):
-                                    data = line[6:]
-                                    if data == "[DONE]":
-                                        break
+                        full_response = ""
+                        async for line in response.aiter_lines():
+                            if line:
+                                # Handle OpenAI SSE format
+                                if self.api_mode == "openai":
+                                    if line.startswith("data: "):
+                                        data = line[6:]
+                                        if data == "[DONE]":
+                                            break
+                                        try:
+                                            chunk = json.loads(data)
+                                            delta = chunk.get("choices", [{}])[0].get("delta", {})
+                                            if "content" in delta:
+                                                full_response += delta["content"]
+                                            elif "reasoning_content" in delta:
+                                                full_response += delta["reasoning_content"]
+                                        except json.JSONDecodeError:
+                                            continue
+                                else:
+                                    # Handle Ollama format
                                     try:
-                                        chunk = json.loads(data)
-                                        delta = chunk.get("choices", [{}])[0].get("delta", {})
-                                        if "content" in delta:
-                                            full_response += delta["content"]
+                                        chunk = json.loads(line)
+                                        if "response" in chunk:
+                                            full_response += chunk["response"]
+                                        if chunk.get("done", False):
+                                            break
                                     except json.JSONDecodeError:
                                         continue
-                            else:
-                                # Handle Ollama format
-                                try:
-                                    chunk = json.loads(line)
-                                    if "response" in chunk:
-                                        full_response += chunk["response"]
-                                    if chunk.get("done", False):
-                                        break
-                                except json.JSONDecodeError:
-                                    continue
 
-                    return full_response if full_response else None
+                        return full_response if full_response else None
+
+                response = await client.post(
+                    self._get_generate_endpoint(),
+                    json=payload,
+                )
+                if response.status_code != 200:
+                    logger.error(f"LLM error: {response.status_code} - {response.text}")
+                    return None
+
+                data = response.json()
+                if self.api_mode == "openai":
+                    choices = data.get("choices", [])
+                    if not choices:
+                        return None
+                    message = choices[0].get("message", {})
+                    content = message.get("content")
+                    if content:
+                        return content
+                    return message.get("reasoning_content")
+
+                return data.get("response")
 
         except Exception as e:
             logger.error(f"Error generating text: {e}")

@@ -110,9 +110,15 @@ class FitAnalysis:
 class LLMClient:
     """Client for communicating with LLM APIs (supports Ollama and OpenAI-compatible APIs)"""
 
-    def __init__(self, base_url: str = "http://localhost:11434", api_mode: str = "ollama"):
+    def __init__(
+        self,
+        base_url: str = "http://localhost:11434",
+        api_mode: str = "ollama",
+        streaming: bool = True,
+    ):
         self.base_url = base_url.rstrip("/")
         self.api_mode = api_mode
+        self.streaming = streaming
         self.timeout = httpx.Timeout(120.0, connect=10.0)
 
     def _get_models_endpoint(self) -> str:
@@ -163,7 +169,13 @@ class LLMClient:
             for m in models
         )
 
-    def _build_openai_payload(self, model: str, prompt: str, images_base64: list[str] = None) -> dict:
+    def _build_openai_payload(
+        self,
+        model: str,
+        prompt: str,
+        images_base64: list[str] = None,
+        stream: Optional[bool] = None,
+    ) -> dict:
         """Build OpenAI-compatible payload"""
         content = []
 
@@ -181,15 +193,21 @@ class LLMClient:
         return {
             "model": model,
             "messages": [{"role": "user", "content": content}],
-            "stream": True,
+            "stream": self.streaming if stream is None else stream,
         }
 
-    def _build_ollama_payload(self, model: str, prompt: str, images_base64: list[str] = None) -> dict:
+    def _build_ollama_payload(
+        self,
+        model: str,
+        prompt: str,
+        images_base64: list[str] = None,
+        stream: Optional[bool] = None,
+    ) -> dict:
         """Build Ollama-native payload"""
         payload = {
             "model": model,
             "prompt": prompt,
-            "stream": True,
+            "stream": self.streaming if stream is None else stream,
         }
         if images_base64:
             payload["images"] = images_base64
@@ -208,9 +226,22 @@ class LLMClient:
                     delta = chunk.get("choices", [{}])[0].get("delta", {})
                     if "content" in delta:
                         full_response += delta["content"]
+                    elif "reasoning_content" in delta:
+                        full_response += delta["reasoning_content"]
                 except json.JSONDecodeError:
                     continue
         return full_response
+
+    def _parse_openai_response(self, data: dict) -> Optional[str]:
+        """Parse OpenAI-compatible non-stream response"""
+        choices = data.get("choices", [])
+        if not choices:
+            return None
+        message = choices[0].get("message", {})
+        content = message.get("content")
+        if content:
+            return content
+        return message.get("reasoning_content")
 
     async def _parse_ollama_stream(self, response) -> str:
         """Parse Ollama newline-delimited JSON stream"""
@@ -226,6 +257,10 @@ class LLMClient:
                 except json.JSONDecodeError:
                     continue
         return full_response
+
+    def _parse_ollama_response(self, data: dict) -> Optional[str]:
+        """Parse Ollama non-stream response"""
+        return data.get("response")
 
     async def generate_with_image(
         self, model: str, prompt: str, image_base64: str
@@ -245,27 +280,46 @@ class LLMClient:
         stream_timeout = httpx.Timeout(None, connect=60.0)
 
         try:
-            print(f"Sending {len(images_base64)} image(s) to {model} via {self.api_mode} API (streaming)...")
+            mode = "streaming" if self.streaming else "non-streaming"
+            print(f"Sending {len(images_base64)} image(s) to {model} via {self.api_mode} API ({mode})...")
             async with httpx.AsyncClient(timeout=stream_timeout) as client:
-                async with client.stream(
-                    "POST",
-                    self._get_generate_endpoint(),
-                    json=payload,
-                ) as response:
+                if self.streaming:
+                    async with client.stream(
+                        "POST",
+                        self._get_generate_endpoint(),
+                        json=payload,
+                    ) as response:
+                        if response.status_code != 200:
+                            error_text = await response.aread()
+                            error_msg = f"LLM generate failed: {response.status_code} - {error_text.decode()}"
+                            print(error_msg)
+                            logger.error(error_msg)
+                            raise ValueError(error_msg)
+
+                        if self.api_mode == "openai":
+                            full_response = await self._parse_openai_stream(response)
+                        else:
+                            full_response = await self._parse_ollama_stream(response)
+                else:
+                    response = await client.post(
+                        self._get_generate_endpoint(),
+                        json=payload,
+                    )
                     if response.status_code != 200:
-                        error_text = await response.aread()
-                        error_msg = f"LLM generate failed: {response.status_code} - {error_text.decode()}"
+                        error_msg = f"LLM generate failed: {response.status_code} - {response.text}"
                         print(error_msg)
                         logger.error(error_msg)
                         raise ValueError(error_msg)
 
+                    data = response.json()
                     if self.api_mode == "openai":
-                        full_response = await self._parse_openai_stream(response)
+                        full_response = self._parse_openai_response(data)
                     else:
-                        full_response = await self._parse_ollama_stream(response)
+                        full_response = self._parse_ollama_response(data)
 
-                    print(f"LLM streaming complete, response length: {len(full_response)}")
-                    return full_response if full_response else None
+                response_len = len(full_response) if full_response else 0
+                print(f"LLM generation complete, response length: {response_len}")
+                return full_response if full_response else None
         except httpx.ConnectError as e:
             error_msg = f"Failed to connect to LLM server: {e}"
             print(error_msg)
@@ -284,7 +338,7 @@ class LLMClient:
             payload = {
                 "model": model,
                 "messages": [{"role": "user", "content": prompt}],
-                "stream": True,
+                "stream": self.streaming,
             }
         else:
             payload = self._build_ollama_payload(model, prompt)
@@ -292,27 +346,46 @@ class LLMClient:
         stream_timeout = httpx.Timeout(None, connect=60.0)
 
         try:
-            print(f"Sending text prompt to {model} via {self.api_mode} API (streaming)...")
+            mode = "streaming" if self.streaming else "non-streaming"
+            print(f"Sending text prompt to {model} via {self.api_mode} API ({mode})...")
             async with httpx.AsyncClient(timeout=stream_timeout) as client:
-                async with client.stream(
-                    "POST",
-                    self._get_generate_endpoint(),
-                    json=payload,
-                ) as response:
+                if self.streaming:
+                    async with client.stream(
+                        "POST",
+                        self._get_generate_endpoint(),
+                        json=payload,
+                    ) as response:
+                        if response.status_code != 200:
+                            error_text = await response.aread()
+                            error_msg = f"LLM generate failed: {response.status_code} - {error_text.decode()}"
+                            print(error_msg)
+                            logger.error(error_msg)
+                            raise ValueError(error_msg)
+
+                        if self.api_mode == "openai":
+                            full_response = await self._parse_openai_stream(response)
+                        else:
+                            full_response = await self._parse_ollama_stream(response)
+                else:
+                    response = await client.post(
+                        self._get_generate_endpoint(),
+                        json=payload,
+                    )
                     if response.status_code != 200:
-                        error_text = await response.aread()
-                        error_msg = f"LLM generate failed: {response.status_code} - {error_text.decode()}"
+                        error_msg = f"LLM generate failed: {response.status_code} - {response.text}"
                         print(error_msg)
                         logger.error(error_msg)
                         raise ValueError(error_msg)
 
+                    data = response.json()
                     if self.api_mode == "openai":
-                        full_response = await self._parse_openai_stream(response)
+                        full_response = self._parse_openai_response(data)
                     else:
-                        full_response = await self._parse_ollama_stream(response)
+                        full_response = self._parse_ollama_response(data)
 
-                    print(f"LLM text generation complete, response length: {len(full_response)}")
-                    return full_response if full_response else None
+                response_len = len(full_response) if full_response else 0
+                print(f"LLM text generation complete, response length: {response_len}")
+                return full_response if full_response else None
         except httpx.ConnectError as e:
             error_msg = f"Failed to connect to LLM server: {e}"
             print(error_msg)
@@ -518,10 +591,25 @@ Critical Rules:
         return self.config_service.get("llm_api_mode") or self._llm_config.api_mode
 
     @property
+    def streaming(self) -> bool:
+        """Get configured request streaming behavior"""
+        value = self.config_service.get("llm_streaming")
+        if value is None:
+            return self._llm_config.streaming
+        if isinstance(value, str):
+            return value.lower() == "true"
+        return bool(value)
+
+    @property
     def client(self) -> LLMClient:
         """Get or create LLM client"""
-        if self._client is None or self._client.base_url != self.ollama_url or self._client.api_mode != self.api_mode:
-            self._client = LLMClient(self.ollama_url, self.api_mode)
+        if (
+            self._client is None
+            or self._client.base_url != self.ollama_url
+            or self._client.api_mode != self.api_mode
+            or self._client.streaming != self.streaming
+        ):
+            self._client = LLMClient(self.ollama_url, self.api_mode, self.streaming)
         return self._client
 
     async def get_status(self) -> dict:

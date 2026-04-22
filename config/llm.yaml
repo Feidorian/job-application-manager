@@ -30,6 +30,10 @@ models:
 # LM Studio can use either "ollama" (if compatibility mode enabled) or "openai"
 api_mode: "openai"
 
+# Request behavior
+# Set to false for providers/models that fail with streaming responses
+streaming: true
+
 # Concurrent analysis settings
 analysis:
   # Number of jobs to analyze in parallel
