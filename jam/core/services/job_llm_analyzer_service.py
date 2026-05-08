@@ -12,6 +12,14 @@ from typing import Optional, AsyncGenerator
 
 import httpx
 
+from jam.core.analyzer_config import (
+    ScoringBreakdown,
+    apply_scoring_rubric,
+    derive_disqualification,
+    get_analyzer_config,
+    render_fit_scoring_prompt,
+    render_jd_extraction_prompt,
+)
 from jam.core.llm_config import get_llm_config
 from jam.core.services.config_service import ConfigService
 from jam.core.services.job_search_results_service import JobSearchResultsService, SavedJobResult
@@ -58,157 +66,14 @@ class JobAnalysisResult:
 
 
 class JobLLMAnalyzerService:
-    """Service for analyzing jobs against resume using LLM"""
+    """Service for analyzing jobs against resume using LLM.
 
-    # Candidate's core technology stack for matching
-    CORE_STACK = [
-        "react", "next.js", "nextjs", "typescript", "javascript",
-        "python", "flask", "fastapi",
-        "postgresql", "postgres", "mongodb", "mongo",
-        "maplibre", "mapbox", "deck.gl", "geospatial", "gis",
-        "websocket", "websockets", "real-time", "realtime",
-        "celery", "dask", "redis",
-        "node.js", "nodejs", "express",
-        "tailwindcss", "tailwind", "material-ui", "mui",
-        "react-flow", "reactflow",
-        "docker", "kubernetes", "aws", "gcp",
-        "graphql", "rest", "api",
-        "pandas", "etl", "data pipeline",
-    ]
-
-    # Prompt template for job analysis
-    JOB_ANALYSIS_PROMPT = """You are a strict evaluator. Your only task is to rate how suitable a job is for the candidate.
-You MUST follow the rules below exactly. Do NOT add extra commentary.
-Return VALID JSON ONLY. No markdown. No explanations outside JSON.
-
-====================
-CANDIDATE FACTS (IMMUTABLE)
-====================
-- No security clearance (cannot accept clearance-required jobs)
-- Not a veteran
-- Not disabled
-- 2 years of professional experience
-- Location: DMV (DC / Maryland / Virginia)
-
-====================
-RESUME
-====================
-{resume_text}
-
-====================
-JOB POSTING
-====================
-Title: {job_title}
-Company: {company}
-Location: {location}
-
-Description:
-{description}
-
-====================
-EVALUATION RULES
-====================
-
-STEP 1 — DISQUALIFIER CHECK (MANDATORY, STOP EARLY)
-
-Scan BOTH job title and description.
-
-A) SECURITY CLEARANCE (HARD STOP)
-Candidate has NO clearance.
-
-DISQUALIFY if ANY of the following appear:
-- polygraph, poly, CI poly
-- TS/SCI, Top Secret, Secret clearance
-- active clearance, current clearance
-- clearance required, must have clearance
-- cleared candidates, possess clearance, hold clearance
-- DoD, intelligence community roles requiring clearance
-
-EXCEPTION (acceptable, NOT disqualifying):
-- "ability to obtain clearance"
-- "clearance eligibility"
-
-IMPORTANT:
-If the word "polygraph" appears ANYWHERE → DISQUALIFIED, no exceptions.
-
-If disqualified, IMMEDIATELY return:
-{{
-  "score": 10,
-  "is_mismatch": true,
-  "analysis": "Disqualified: security clearance or polygraph required",
-  "notes": "Candidate has no clearance",
-  "matched_skills": [],
-  "missing_skills": []
-}}
-
-B) VETERAN / DISABILITY TARGETING
-If job explicitly targets veterans or disabled candidates → DISQUALIFIED
-
-Return:
-score = 10, is_mismatch = true
-
-C) WRONG FIELD
-If job is NOT software/tech-related (e.g., nursing, legal, accounting, sales, marketing) → DISQUALIFIED
-
-Return:
-score = 5, is_mismatch = true
-
-D) INTERNSHIP / RECENT GRADUATE TARGETING
-If job title or description indicates:
-- Internship, intern, co-op
-- "Recent graduate", "new graduate", "new grad", "recent grad"
-- "Entry-level for recent graduates"
-- University/college recruiting programs
-
-→ DISQUALIFIED
-
-Return:
-score = 10, is_mismatch = true, analysis = "Disqualified: internship or recent graduate position"
-
-If ANY disqualifier triggers, STOP. Do NOT evaluate skills.
-
-====================
-STEP 2 — SCORING (ONLY IF QUALIFIED)
-====================
-
-Candidate technical stack:
-React, Next.js, TypeScript, Python, Flask, FastAPI, PostgreSQL, MongoDB,
-MapLibre, WebSockets, Celery, Dask, Node.js, TailwindCSS
-
-1) BASE SKILL MATCH (primary technologies only)
-- 90%+ match → score range 70–85
-- 70–89% → 50–69
-- 50–69% → 35–49
-- <50% → 0–34
-
-2) BONUSES (additive)
-- React or Next.js → +10
-- Python backend (Flask/FastAPI) → +10
-- GIS / mapping → +5
-- ETL / data pipelines → +5
-- WebSockets / real-time → +5
-- 3+ strong stack matches → +10
-
-3) PENALTIES
-- Requires 3+ years experience → −15
-- Requires 4+ years → −25
-- Requires 5+ years → −35
-- Senior / Lead / Staff / II / III in title → score capped at 40
-- Onsite role outside DMV → −10
-
-Clamp final score to 0–100.
-
-====================
-OUTPUT FORMAT (JSON ONLY)
-====================
-{{
-  "score": <integer 0-100>,
-  "is_mismatch": <true|false>,
-  "analysis": "<2–3 sentence summary of fit>",
-  "notes": "<brief breakdown of scoring decisions>",
-  "matched_skills": [<strings>],
-  "missing_skills": [<strings>]
-}}"""
+    Uses the JD-anchored two-pass pipeline defined in config/analyzer.yaml:
+      Pass 1 extracts a structured JD profile from the posting.
+      Pass 2 evidence-matches the profile against the resume.
+    The final score is recomputed in Python from the rubric, making the LLM's
+    own score advisory.
+    """
 
     def __init__(self):
         self.config_service = ConfigService()
@@ -528,61 +393,293 @@ OUTPUT FORMAT (JSON ONLY)
             "total_time_ms": total_time_ms,
         }
 
+    async def _extract_jd_profile(
+        self,
+        job: SavedJobResult,
+    ) -> Optional[dict]:
+        """
+        Pass 1: extract a structured JD profile from the posting.
+
+        Returns the parsed profile dict, or None if generation/parsing fails.
+        Never raises — failures are logged and surface as skipped jobs upstream.
+        """
+        cfg = get_analyzer_config()
+        prompt = render_jd_extraction_prompt(
+            job_title=job.title or "",
+            company=job.company or "",
+            location=job.location or "Not specified",
+            description=job.description or "No description available",
+            config=cfg,
+        )
+
+        try:
+            response = await self._generate_text(prompt)
+        except Exception as e:
+            logger.error(f"Pass 1 generation failed for job {job.id}: {e}")
+            return None
+
+        if not response:
+            logger.warning(f"Pass 1 returned empty response for job {job.id}")
+            return None
+
+        profile = self._parse_json_response(response)
+        if not profile:
+            logger.warning(f"Pass 1 JSON parse failed for job {job.id}")
+            return None
+
+        return profile
+
+    async def _score_against_resume(
+        self,
+        job: SavedJobResult,
+        resume_text: str,
+        jd_profile: dict,
+    ) -> Optional[dict]:
+        """
+        Pass 2: ask the LLM to evidence-match the JD profile against the resume.
+        Returns parsed JSON from the model, or None on failure.
+        """
+        prompt = render_fit_scoring_prompt(resume_text, jd_profile)
+
+        try:
+            response = await self._generate_text(prompt)
+        except Exception as e:
+            logger.error(f"Pass 2 generation failed for job {job.id}: {e}")
+            return None
+
+        if not response:
+            logger.warning(f"Pass 2 returned empty response for job {job.id}")
+            return None
+
+        data = self._parse_json_response(response)
+        if not data:
+            logger.warning(f"Pass 2 JSON parse failed for job {job.id}")
+            return None
+
+        return data
+
     async def _analyze_single_job(
         self,
         job: SavedJobResult,
         resume_text: str,
     ) -> Optional[JobAnalysisResult]:
-        """Analyze a single job against the resume"""
-        prompt = self.JOB_ANALYSIS_PROMPT.format(
-            resume_text=resume_text,
-            job_title=job.title,
-            company=job.company,
-            location=job.location or "Not specified",
-            description=job.description or "No description available",
-        )
+        """
+        Analyze a single job using the JD-anchored two-pass pipeline.
 
-        try:
-            response = await self._generate_text(prompt)
-            if not response:
-                return None
+        Pass 1 extracts the JD profile. If disqualified, short-circuit with the
+        disqualifier's configured score/reason. Otherwise Pass 2 gathers
+        evidence, and Python re-computes the final score from the rubric.
+        """
+        cfg = get_analyzer_config()
 
-            # Parse JSON response
-            analysis_data = self._parse_json_response(response)
-            if not analysis_data:
-                return None
+        profile = await self._extract_jd_profile(job)
+        if not profile:
+            return None
 
-            # Ensure notes is a string (LLM may return nested dict)
-            notes_value = analysis_data.get("notes", "")
-            if isinstance(notes_value, dict):
-                notes_value = json.dumps(notes_value)
-            elif not isinstance(notes_value, str):
-                notes_value = str(notes_value)
+        # Disqualifier short-circuit.
+        # First honor the Pass 1 model's own flag, then derive deterministically
+        # from the extracted profile + candidate facts as a safety net.
+        dq = None
+        if bool(profile.get("disqualified")):
+            dq = cfg.get_disqualifier(profile.get("disqualification_reason") or "")
+            if dq is None:
+                logger.warning(
+                    f"Job {job.id} flagged disqualified with unknown reason "
+                    f"'{profile.get('disqualification_reason')}'; "
+                    "falling back to derivation"
+                )
+        if dq is None:
+            dq = derive_disqualification(profile, cfg)
 
-            # Extract skills lists (ensure they are lists of strings)
-            matched_skills = analysis_data.get("matched_skills", [])
-            if not isinstance(matched_skills, list):
-                matched_skills = []
-            matched_skills = [str(s) for s in matched_skills if s]
-
-            missing_skills = analysis_data.get("missing_skills", [])
-            if not isinstance(missing_skills, list):
-                missing_skills = []
-            missing_skills = [str(s) for s in missing_skills if s]
-
+        if dq is not None:
             return JobAnalysisResult(
                 job_id=job.id,
-                score=min(100, max(0, int(analysis_data.get("score", 50)))),
-                analysis=str(analysis_data.get("analysis", "Unable to analyze")),
-                notes=notes_value,
-                is_mismatch=bool(analysis_data.get("is_mismatch", False)),
-                matched_skills=matched_skills,
-                missing_skills=missing_skills,
+                score=dq.score,
+                analysis=f"Disqualified: {dq.reason}",
+                notes=self._render_disqualified_notes(profile, dq.reason),
+                is_mismatch=True,
+                matched_skills=[],
+                missing_skills=[str(s) for s in profile.get("must_have_skills", []) or []],
             )
 
-        except Exception as e:
-            logger.error(f"Error in single job analysis: {e}")
+        # Pass 2: evidence scoring
+        pass2 = await self._score_against_resume(job, resume_text, profile)
+        if not pass2:
             return None
+
+        evidence = pass2.get("evidence") or {}
+        if not isinstance(evidence, dict):
+            evidence = {}
+
+        # Hint for preferred-bonus computation: the LLM's own matched_skills list.
+        raw_matched = pass2.get("matched_skills", [])
+        if not isinstance(raw_matched, list):
+            raw_matched = []
+        matched_hint = [str(s) for s in raw_matched if s]
+        # Pass via a private key in the evidence dict so the rubric can use it
+        # without expanding the public Pass 2 schema.
+        evidence_with_hint = dict(evidence)
+        evidence_with_hint["_matched_skills_hint"] = matched_hint
+
+        breakdown = apply_scoring_rubric(
+            evidence=evidence_with_hint,
+            jd_profile=profile,
+            job_title=job.title or "",
+            candidate_years_experience=cfg.candidate_facts.years_experience,
+            config=cfg,
+        )
+
+        # Trust the breakdown's matched/missing must-haves as the source of
+        # truth for skills lists. Fall back to the model's lists for any
+        # preferred skills it highlighted.
+        matched_skills = list(breakdown.matched_must_haves) + list(breakdown.matched_preferred)
+        missing_skills = list(breakdown.missing_must_haves)
+        for s in (pass2.get("missing_skills") or []):
+            s = str(s).strip()
+            if s and s not in missing_skills and s not in matched_skills:
+                missing_skills.append(s)
+
+        analysis_text = str(pass2.get("analysis") or "").strip()
+        if not analysis_text:
+            analysis_text = self._fallback_analysis(breakdown, profile)
+
+        notes_text = self._render_scoring_notes(breakdown, profile, evidence)
+
+        return JobAnalysisResult(
+            job_id=job.id,
+            score=breakdown.score,
+            analysis=analysis_text,
+            notes=notes_text,
+            is_mismatch=breakdown.is_mismatch,
+            matched_skills=matched_skills,
+            missing_skills=missing_skills,
+        )
+
+    # ------------------------------------------------------------------
+    # Notes rendering
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _truncate(value: Optional[str], limit: int = 120) -> str:
+        if not value:
+            return ""
+        s = str(value).strip()
+        if len(s) <= limit:
+            return s
+        return s[: limit - 1].rstrip() + "…"
+
+    def _render_disqualified_notes(self, profile: dict, reason: str) -> str:
+        """Short notes block used when Pass 1 disqualifies the job."""
+        parts: list[str] = [f"Disqualified: {reason}"]
+        role = profile.get("role_category")
+        if role:
+            parts.append(f"Role category: {role}")
+        clearance = profile.get("clearance") or {}
+        if isinstance(clearance, dict) and clearance.get("required"):
+            parts.append(
+                f"Clearance required: {clearance.get('type') or 'unspecified'}"
+            )
+        years = profile.get("years_experience_required")
+        if years:
+            parts.append(f"Experience required: {years} years")
+        return "\n".join(parts)
+
+    def _render_scoring_notes(
+        self,
+        breakdown: ScoringBreakdown,
+        profile: dict,
+        evidence: dict,
+    ) -> str:
+        """Compact human-readable breakdown shown in the UI's notes field."""
+        lines: list[str] = []
+
+        # Must-have evidence
+        lines.append("Must-have requirements:")
+        mh_evidence = evidence.get("must_have_evidence") or []
+        mh_by_name = {}
+        for item in mh_evidence:
+            if isinstance(item, dict):
+                req = str(item.get("requirement") or "").strip()
+                if req:
+                    mh_by_name[req.lower()] = item
+        must_haves = [str(s) for s in (profile.get("must_have_skills") or []) if s]
+        if not must_haves:
+            lines.append("  (none extracted)")
+        for req in must_haves:
+            item = mh_by_name.get(req.lower()) or {}
+            found = bool(item.get("found"))
+            if not found:
+                lines.append(f"  - {req} [MISSING]")
+                continue
+            match_type = str(item.get("match_type") or "").strip().lower()
+            quote = self._truncate(item.get("resume_quote"))
+            rationale = self._truncate(item.get("rationale"))
+            if match_type == "inferred" or (not quote and rationale):
+                support = rationale or quote or "resume context"
+                lines.append(f'  - {req} [INFERRED: {support}]')
+            elif quote:
+                lines.append(f'  - {req} [MATCHED: "{quote}"]')
+            else:
+                lines.append(f"  - {req} [MATCHED]")
+
+        # Preferred skills
+        preferred = [str(s) for s in (profile.get("preferred_skills") or []) if s]
+        if preferred:
+            lines.append("")
+            lines.append(
+                f"Preferred matched: {len(breakdown.matched_preferred)}/{len(preferred)}"
+            )
+            if breakdown.matched_preferred:
+                lines.append("  + " + ", ".join(breakdown.matched_preferred))
+
+        # Experience
+        exp = evidence.get("experience") or {}
+        if isinstance(exp, dict):
+            required = exp.get("required_years") or profile.get("years_experience_required")
+            candidate = exp.get("candidate_years")
+            met = exp.get("met")
+            if required is not None:
+                lines.append("")
+                lines.append(
+                    f"Experience: required {required}, candidate {candidate if candidate is not None else '?'}, "
+                    f"met={bool(met)}"
+                )
+
+        # Clearance
+        clearance = evidence.get("clearance") or {}
+        if isinstance(clearance, dict) and clearance.get("required"):
+            lines.append(
+                f"Clearance: required={clearance.get('required')}, "
+                f"candidate_has={clearance.get('candidate_has')}, "
+                f"met={clearance.get('met')}"
+            )
+
+        # Scoring math
+        lines.append("")
+        lines.append("Scoring:")
+        for step in breakdown.steps:
+            lines.append(f"  - {step}")
+        lines.append(f"  = final {breakdown.score}")
+        if breakdown.must_have_capped:
+            lines.append("  (capped by missing must-have)")
+        if breakdown.seniority_capped:
+            lines.append("  (capped by seniority keyword)")
+
+        return "\n".join(lines)
+
+    def _fallback_analysis(self, breakdown: ScoringBreakdown, profile: dict) -> str:
+        """Generate a short analysis line if the LLM omitted one."""
+        if breakdown.missing_must_haves:
+            return (
+                f"Missing {len(breakdown.missing_must_haves)} must-have requirement(s) "
+                f"({', '.join(breakdown.missing_must_haves[:3])}); "
+                f"coverage {len(breakdown.matched_must_haves)}/{breakdown.total_must_haves}."
+            )
+        role = profile.get("role_category") or "role"
+        return (
+            f"Covered {len(breakdown.matched_must_haves)}/{breakdown.total_must_haves} "
+            f"must-have requirements for this {role}."
+        )
 
     async def _generate_text(self, prompt: str) -> Optional[str]:
         """Generate text using configured LLM API"""

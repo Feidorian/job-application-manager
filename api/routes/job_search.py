@@ -379,7 +379,7 @@ async def get_used_offsets(results_wanted: int = 100):
         raise HTTPException(status_code=500, detail=f"Failed to get offsets: {str(e)}")
 
 
-@router.post("/results/{result_id}/hide")
+@router.post("/results/{result_id:int}/hide")
 async def hide_result(result_id: int):
     """Hide a job result"""
     try:
@@ -393,7 +393,7 @@ async def hide_result(result_id: int):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/results/{result_id}/unhide")
+@router.post("/results/{result_id:int}/unhide")
 async def unhide_result(result_id: int):
     """Unhide a job result"""
     try:
@@ -407,7 +407,7 @@ async def unhide_result(result_id: int):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/results/{result_id}/apply")
+@router.post("/results/{result_id:int}/apply")
 async def mark_applied(result_id: int):
     """Mark a job as applied"""
     try:
@@ -421,7 +421,7 @@ async def mark_applied(result_id: int):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/results/{result_id}/unapply")
+@router.post("/results/{result_id:int}/unapply")
 async def unmark_applied(result_id: int):
     """Unmark a job as applied"""
     try:

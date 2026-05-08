@@ -1,0 +1,288 @@
+# Job Analyzer Configuration
+#
+# Single source of truth for the JD-anchored two-pass job scoring pipeline.
+# Edit this file to tune candidate facts, disqualifier rules, scoring weights,
+# and the prompt text used for Pass 1 (JD extraction) and Pass 2 (fit scoring).
+#
+# Prompt templates use Python .format() placeholders. Literal `{` / `}` in JSON
+# schema examples must be escaped as `{{` / `}}`.
+
+# --------------------------------------------------------------------
+# Immutable facts about the candidate. Surfaced verbatim to the scoring LLM.
+# --------------------------------------------------------------------
+candidate_facts:
+  security_clearance: false
+  veteran: false
+  disabled: false
+  years_experience: 3
+  location: "DMV (DC / Maryland / Virginia)"
+
+# --------------------------------------------------------------------
+# Disqualifier rules.
+# - `keywords` disqualifiers are described to the LLM as lexical triggers.
+# - `semantic: true` disqualifiers rely on the LLM's judgment (role_category,
+#   veteran targeting language, etc.).
+# When any rule fires, Pass 2 is skipped and the configured score + reason
+# is returned directly.
+# --------------------------------------------------------------------
+disqualifiers:
+  - id: clearance
+    score: 10
+    reason: "Requires security clearance the candidate does not have"
+    keywords:
+      - polygraph
+      - "CI poly"
+      - "TS/SCI"
+      - "Top Secret"
+      - "Secret clearance"
+      - "active clearance"
+      - "current clearance"
+      - "clearance required"
+      - "must have clearance"
+      - "cleared candidates"
+      - "possess clearance"
+      - "hold clearance"
+    exceptions:
+      - "ability to obtain clearance"
+      - "clearance eligibility"
+      - "eligible to obtain"
+
+  - id: internship
+    score: 10
+    reason: "Internship or recent-graduate-only position"
+    keywords:
+      - internship
+      - intern
+      - co-op
+      - "recent graduate"
+      - "new graduate"
+      - "new grad"
+      - "recent grad"
+      - "university program"
+      - "college recruiting"
+
+  - id: wrong_field
+    score: 5
+    reason: "Not a software / technology role"
+    semantic: true
+
+  - id: veteran_targeting
+    score: 10
+    reason: "Role explicitly targets veterans or disabled candidates only"
+    semantic: true
+
+# --------------------------------------------------------------------
+# Deterministic scoring rubric (enforced in Python after Pass 2).
+# The LLM's own score field is advisory; `apply_scoring_rubric` recomputes
+# the final score from the evidence it produced.
+# --------------------------------------------------------------------
+scoring:
+  # base = round(coverage * base_coverage_weight) where
+  # coverage = matched_must_haves / total_must_haves (1.0 if no must-haves)
+  base_coverage_weight: 70
+
+  # +preferred_bonus_per per matched preferred skill, capped at preferred_bonus_cap
+  preferred_bonus_per: 2
+  preferred_bonus_cap: 15
+
+  # Penalty applied when candidate is short of required years of experience.
+  # Keys are "years short" (1, 2, 3+). "3" covers 3 or more.
+  experience_penalties:
+    1: 10
+    2: 20
+    3: 30
+
+  # If the job title matches any of these keywords (case-insensitive, word-ish),
+  # the final score is capped at seniority_clamp.max_score.
+  seniority_clamp:
+    keywords:
+      - Senior
+      - Sr.
+      - Lead
+      - Staff
+      - Principal
+      - " II"
+      - " III"
+    max_score: 20
+
+  # If ANY must-have requirement is missing evidence in the resume, final score
+  # is capped at this value and is_mismatch = true.
+  must_have_missing_cap: 60
+
+  # Hard clamp applied last.
+  clamp:
+    min: 0
+    max: 100
+
+# --------------------------------------------------------------------
+# Prompt templates. Python .format() is used; placeholders listed per template.
+# Literal JSON `{` / `}` MUST be escaped as `{{` / `}}`.
+# --------------------------------------------------------------------
+prompts:
+  # Placeholders: {disqualifier_rules}, {job_title}, {company}, {location}, {description}
+  jd_extraction: |
+    You are a job description parser. Your only task is to extract structured
+    requirements from the posting below. Do NOT evaluate fit. Do NOT reference
+    any candidate. Return VALID JSON ONLY. No markdown. No prose.
+
+    ====================
+    DISQUALIFIER RULES
+    ====================
+    Scan the job title AND description. If any rule fires, set
+    `disqualified: true` and `disqualification_reason` to that rule's id.
+    Otherwise set `disqualified: false` and `disqualification_reason: null`.
+
+    {disqualifier_rules}
+
+    ====================
+    JOB POSTING
+    ====================
+    Title: {job_title}
+    Company: {company}
+    Location: {location}
+
+    Description:
+    {description}
+
+    ====================
+    EXTRACTION INSTRUCTIONS
+    ====================
+    - `must_have_skills`: skills/tools/platforms the posting explicitly requires.
+      Include domain platforms (e.g. "Salesforce Marketing Cloud", "Workday",
+      "SAP", "ServiceNow") verbatim when named.
+    - `preferred_skills`: nice-to-have / bonus skills.
+    - `domain_platforms`: subset of must_have_skills that are vendor/domain
+      platforms (not generic languages/frameworks).
+    - `years_experience_required`: smallest integer explicitly required, or null.
+    - `seniority_level`: one of entry, junior, mid, senior, lead, or null.
+    - `education_required`: degree requirement text or null.
+    - `certifications_required`: list of certs or empty list.
+    - `clearance.required`: true only if the posting clearly requires an
+      existing clearance (not just eligibility).
+    - `clearance.type`: exact clearance name or null.
+    - `location_requirement.type`: remote, hybrid, onsite, or null.
+    - `location_requirement.region`: city/state/country string or null.
+    - `work_authorization`: citizenship / visa constraints or null.
+    - `role_category`: one of software, data, design, sales, marketing,
+      operations, legal, nursing, other.
+
+    ====================
+    OUTPUT SCHEMA (JSON ONLY)
+    ====================
+    {{
+      "disqualified": <bool>,
+      "disqualification_reason": "<clearance|internship|wrong_field|veteran_targeting|null>",
+      "role_category": "<software|data|design|sales|marketing|operations|legal|nursing|other>",
+      "must_have_skills": [<strings>],
+      "preferred_skills": [<strings>],
+      "domain_platforms": [<strings>],
+      "years_experience_required": <integer|null>,
+      "seniority_level": "<entry|junior|mid|senior|lead|null>",
+      "education_required": "<string|null>",
+      "certifications_required": [<strings>],
+      "clearance": {{ "required": <bool>, "type": "<string|null>" }},
+      "location_requirement": {{ "type": "<remote|hybrid|onsite|null>", "region": "<string|null>" }},
+      "work_authorization": "<string|null>"
+    }}
+
+  # Placeholders: {candidate_facts}, {resume_text}, {jd_profile}, {scoring_rubric}
+  fit_scoring: |
+    You are a rigorous evaluator. You will receive a candidate's resume and a
+    pre-extracted JD profile. For each requirement in the JD profile, decide
+    whether the RESUME provides evidence the candidate meets it.
+
+    A requirement is `found: true` when EITHER:
+      (a) DIRECT evidence: the resume contains a verbatim or near-verbatim
+          span supporting the requirement; OR
+      (b) REASONED INFERENCE: the candidate's stated skills, roles, projects,
+          education, or certifications clearly imply the requirement.
+
+    Record how you reached the conclusion:
+      - If direct, put the supporting span in `resume_quote` and set
+        `match_type` = "direct".
+      - If inferred, set `match_type` = "inferred", leave `resume_quote` null
+        (or put the strongest short span), and put a one-sentence reason in
+        `rationale` pointing to the specific resume facts you relied on.
+      - If not found, set `found` = false, `match_type` = null, and both
+        `resume_quote` and `rationale` = null. Leave `found` = false when the
+        resume only offers tangential or unrelated experience.
+
+    Examples of VALID inference (do not copy verbatim; illustrative only):
+      - "Foundational Computer Science knowledge" → inferred from a CS degree
+        or from shipping production software that uses data structures,
+        algorithms, and OOP.
+      - "Java/C++/Python object-oriented programming on full stack projects"
+        → inferred from Python + class-based frameworks (FastAPI, Flask,
+        Django) plus full-stack project experience, even if the literal
+        phrase "object-oriented" is absent.
+      - "Experience with RDBMS" → inferred from PostgreSQL, MySQL, Oracle,
+        or SQL Server usage on the resume.
+
+    Examples of INVALID inference:
+      - Claiming Salesforce Marketing Cloud from generic CRM experience.
+      - Claiming AWS from unrelated cloud mentions.
+      - Inferring a cert the candidate does not hold.
+
+    Return VALID JSON ONLY. No markdown. No commentary outside JSON.
+
+    ====================
+    CANDIDATE FACTS (IMMUTABLE)
+    ====================
+    {candidate_facts}
+
+    ====================
+    RESUME
+    ====================
+    {resume_text}
+
+    ====================
+    JD PROFILE (extracted from posting)
+    ====================
+    {jd_profile}
+
+    ====================
+    SCORING RUBRIC (advisory; Python will recompute)
+    ====================
+    {scoring_rubric}
+
+    ====================
+    INSTRUCTIONS
+    ====================
+    - For every entry in `jd_profile.must_have_skills`, add an item to
+      `evidence.must_have_evidence` with a direct resume quote or null.
+    - Populate `matched_skills` with must-haves where `found: true` and
+      `missing_skills` with must-haves where `found: false`.
+    - Fill `evidence.experience` using `candidate_facts.years_experience`
+      vs `jd_profile.years_experience_required`.
+    - Fill `evidence.clearance` using `candidate_facts.security_clearance`
+      vs `jd_profile.clearance.required`.
+    - Produce a score following the rubric. Python will re-clamp this value,
+      so prioritize accurate evidence over exact arithmetic.
+    - `analysis` must be 2-3 sentences grounded in the evidence (no fluff).
+    - `notes` may summarize the scoring math; it will be overwritten by the
+      server with a compact evidence breakdown.
+
+    ====================
+    OUTPUT SCHEMA (JSON ONLY)
+    ====================
+    {{
+      "score": <integer 0-100>,
+      "is_mismatch": <bool>,
+      "analysis": "<2-3 sentence evidence-based summary>",
+      "notes": "<breakdown of scoring decisions>",
+      "matched_skills": [<strings>],
+      "missing_skills": [<strings>],
+      "evidence": {{
+        "must_have_evidence": [
+          {{
+            "requirement": "<string>",
+            "found": <bool>,
+            "match_type": "<direct|inferred|null>",
+            "resume_quote": "<string|null>",
+            "rationale": "<string|null>"
+          }}
+        ],
+        "experience": {{ "required_years": <integer|null>, "candidate_years": <integer>, "met": <bool> }},
+        "clearance": {{ "required": <bool>, "candidate_has": <bool>, "met": <bool> }}
+      }}
+    }}
