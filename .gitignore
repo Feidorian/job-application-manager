@@ -31,5 +31,5 @@ out/
 npm-debug.log*
 
 # Personal/sensitive (do not commit)
-config/resume.txt
+backend/config/resume.txt
 *.pdf

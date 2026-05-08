@@ -21,6 +21,23 @@ JAM features a modern, responsive web interface built with Next.js, React, and T
 
 Then open http://localhost:3000
 
+### Project Structure
+
+```text
+.
+├── web/          # Next.js frontend
+├── backend/      # Python API and backend logic
+│   ├── main.py
+│   ├── routes/
+│   ├── services/
+│   ├── db/
+│   ├── schemas.py
+│   ├── config/
+│   ├── utils/
+│   └── constants/
+└── scripts/      # Local start scripts
+```
+
 ### Technology Stack
 
 - **Framework**: Next.js 16 with React 19
@@ -119,7 +136,7 @@ Then open http://localhost:3000
 
 ## Configuration
 
-- **Resume for AI features**: Copy `config/resume.txt.example` to `config/resume.txt` and fill in your own details. This file is used by the Job Fit analyzer and job search scoring. Do not commit `config/resume.txt` (it is gitignored).
+- **Resume for AI features**: Copy `backend/config/resume.txt.example` to `backend/config/resume.txt` and fill in your own details. This file is used by the Job Fit analyzer and job search scoring. Do not commit `backend/config/resume.txt` (it is gitignored).
 
 ## Data Storage
 

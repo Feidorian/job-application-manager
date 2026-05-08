@@ -1,2 +1,0 @@
-"""JAM API package"""
-

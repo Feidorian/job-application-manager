@@ -17,4 +17,4 @@ echo "Docs:  http://localhost:8000/docs"
 echo ""
 echo "Press Ctrl+C to stop"
 
-uvicorn api.main:app --port 8000
+uvicorn backend.main:app --port 8000
