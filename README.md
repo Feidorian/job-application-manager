@@ -25,7 +25,7 @@ Then open http://localhost:3000
 
 ```text
 .
-├── web/          # Next.js frontend
+├── frontend/     # Next.js frontend
 ├── backend/      # Python API and backend logic
 │   ├── main.py
 │   ├── routes/
