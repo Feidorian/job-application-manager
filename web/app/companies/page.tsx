@@ -62,8 +62,8 @@ export default function CompaniesPage() {
   const [banReason, setBanReason] = useState("");
 
   const { data, isLoading } = useQuery({
-    queryKey: ["companies"],
-    queryFn: () => companiesApi.list(),
+    queryKey: ["companies", { all: true }],
+    queryFn: () => companiesApi.list({ all: true }),
   });
 
   const { data: aliases } = useQuery({
@@ -280,7 +280,7 @@ export default function CompaniesPage() {
                                 onClick={() => {
                                   if (company.application_count > 0) {
                                     toast.error(
-                                      "Cannot delete company with applications"
+                                      "Cannot permanently delete a company linked to applications, including soft-deleted ones"
                                     );
                                     return;
                                   }
@@ -288,7 +288,7 @@ export default function CompaniesPage() {
                                 }}
                               >
                                 <Trash2 className="mr-2 h-4 w-4" />
-                                Delete
+                                Permanently Delete
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -354,10 +354,10 @@ export default function CompaniesPage() {
         <AlertDialog open={deleteCompanyId !== null} onOpenChange={(open) => !open && setDeleteCompanyId(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Delete Company</AlertDialogTitle>
+              <AlertDialogTitle>Permanently Delete Company</AlertDialogTitle>
               <AlertDialogDescription>
-                Are you sure you want to delete &quot;{filteredCompanies?.find(c => c.id === deleteCompanyId)?.name}&quot;?
-                This action cannot be undone.
+                Are you sure you want to permanently delete &quot;{filteredCompanies?.find(c => c.id === deleteCompanyId)?.name}&quot;?
+                This action cannot be undone. A company can only be permanently deleted when it has no linked applications.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -366,7 +366,7 @@ export default function CompaniesPage() {
                 onClick={() => deleteCompanyId && deleteMutation.mutate(deleteCompanyId)}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                Delete
+                Permanently Delete
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

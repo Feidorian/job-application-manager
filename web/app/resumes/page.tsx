@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { applicationsApi, resumeApi } from "@/lib/api";
 import type { Resume } from "@/lib/types";
 import { getAvailableLabels, getVisibleGroups, useResumesStore } from "@/lib/stores/resumes-store";
@@ -53,8 +54,8 @@ export default function ResumesPage() {
     queryFn: resumeApi.list,
   });
   const applicationsQuery = useQuery({
-    queryKey: ["applications", "resume-usage"],
-    queryFn: () => applicationsApi.list(),
+    queryKey: ["applications", "resume-usage", { all: true }],
+    queryFn: () => applicationsApi.list({ all: true }),
   });
   const viewResumeQuery = useQuery({
     queryKey: ["resume", viewResumeId, "detail"],
@@ -95,7 +96,6 @@ export default function ResumesPage() {
       }
       return resumeApi.create({
         label: payload.label,
-        version: payload.version,
         description: payload.description,
         file: payload.file,
       });
@@ -118,7 +118,6 @@ export default function ResumesPage() {
       }
       return resumeApi.update(selectedResumeId, {
         label: payload.label,
-        version: payload.version,
         description: payload.description,
       });
     },
@@ -221,7 +220,8 @@ export default function ResumesPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {resumesQuery.isLoading ? (
+            <TooltipProvider>
+              {resumesQuery.isLoading ? (
               <div className="space-y-2">
                 {[...Array(4)].map((_, index) => (
                   <Skeleton key={index} className="h-20 w-full" />
@@ -270,11 +270,15 @@ export default function ResumesPage() {
                             No child versions matched this search.
                           </p>
                         ) : (
-                          group.resumes.map((resume) => (
-                            <div
-                              key={resume.id}
-                              className="flex flex-wrap items-start justify-between gap-3 rounded-md border p-3"
-                            >
+                          group.resumes.map((resume) => {
+                            const usageCount = usageCountsByResumeId.get(resume.id) ?? 0;
+                            const isReferencedByApplication = usageCount > 0;
+
+                            return (
+                              <div
+                                key={resume.id}
+                                className="flex flex-wrap items-start justify-between gap-3 rounded-md border p-3"
+                              >
                               <div className="space-y-1">
                                 <div className="flex items-center gap-2">
                                   <p className="font-medium">
@@ -282,8 +286,8 @@ export default function ResumesPage() {
                                   </p>
                                   <Badge variant="outline">#{resume.id}</Badge>
                                   <Badge variant="secondary">
-                                    {usageCountsByResumeId.get(resume.id) ?? 0} app
-                                    {(usageCountsByResumeId.get(resume.id) ?? 0) === 1 ? "" : "s"}
+                                    {usageCount} app
+                                    {usageCount === 1 ? "" : "s"}
                                   </Badge>
                                 </div>
                                 <p className="text-sm text-muted-foreground">
@@ -321,24 +325,42 @@ export default function ResumesPage() {
                                   <Pencil className="mr-2 h-4 w-4" />
                                   Edit
                                 </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => setDeleteTarget(resume)}
-                                >
-                                  <Trash2 className="mr-2 h-4 w-4 text-destructive" />
-                                  Delete
-                                </Button>
+                                {isReferencedByApplication ? (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <span className="inline-flex">
+                                        <Button variant="outline" size="sm" disabled>
+                                          <Trash2 className="mr-2 h-4 w-4 text-destructive" />
+                                          Delete
+                                        </Button>
+                                      </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>Referenced by an application</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+                                ) : (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setDeleteTarget(resume)}
+                                  >
+                                    <Trash2 className="mr-2 h-4 w-4 text-destructive" />
+                                    Delete
+                                  </Button>
+                                )}
                               </div>
                             </div>
-                          ))
+                            );
+                          })
                         )}
                       </div>
                     )}
                   </div>
                 );
               })
-            )}
+              )}
+            </TooltipProvider>
           </CardContent>
         </Card>
       </div>

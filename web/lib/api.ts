@@ -607,13 +607,15 @@ export const resumeApi = {
 
   create: async (data: {
     label: string;
-    version: number;
+    version?: number;
     description?: string | null;
     file: File;
   }): Promise<Resume> => {
     const formData = new FormData();
     formData.append("label", data.label);
-    formData.append("version", data.version.toString());
+    if (typeof data.version === "number") {
+      formData.append("version", data.version.toString());
+    }
     if (data.description) {
       formData.append("description", data.description);
     }

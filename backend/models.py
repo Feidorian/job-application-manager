@@ -1,18 +1,20 @@
 """Pydantic models for JAM"""
 
 from datetime import date, datetime
-from typing import Optional, Any
+from typing import Optional, Any, Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from backend.constants.enums import ApplicationStatus, GoalType, WorkLocation
+
+NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class Company(BaseModel):
     """Represents a company"""
 
     id: Optional[int] = None
-    name: str
+    name: NonEmptyStr
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -29,7 +31,7 @@ class BannedCompany(BaseModel):
     """Represents a banned/scammy company"""
 
     id: Optional[int] = None
-    name: str
+    name: NonEmptyStr
     reason: Optional[str] = None
     created_at: Optional[datetime] = None
 
@@ -38,7 +40,7 @@ class BannedSource(BaseModel):
     """Represents a banned platform/source"""
 
     id: Optional[int] = None
-    name: str
+    name: NonEmptyStr
     reason: Optional[str] = None
     created_at: Optional[datetime] = None
 
@@ -48,8 +50,8 @@ class Application(BaseModel):
 
     id: Optional[int] = None
     company_id: int
-    company_name_raw: str  # Original user input, preserved as-is
-    position: str
+    company_name_raw: NonEmptyStr  # Original user input, preserved as-is
+    position: NonEmptyStr
     applied_at: date = Field(default_factory=date.today)
     source: Optional[str] = None
     url: Optional[str] = None
@@ -93,8 +95,8 @@ class Goal(BaseModel):
 class ApplicationCreate(BaseModel):
     """Input model for creating an application"""
 
-    company_name: str
-    position: str
+    company_name: NonEmptyStr
+    position: NonEmptyStr
     applied_at: date = Field(default_factory=date.today)
     source: Optional[str] = None
     url: Optional[str] = None
@@ -108,8 +110,8 @@ class ApplicationCreate(BaseModel):
 class ApplicationUpdate(BaseModel):
     """Input model for updating an application (metadata only, not status)"""
 
-    company_name: Optional[str] = None  # Changing company will cleanup orphaned companies
-    position: Optional[str] = None
+    company_name: Optional[NonEmptyStr] = None  # Changing company will cleanup orphaned companies
+    position: Optional[NonEmptyStr] = None
     source: Optional[str] = None
     url: Optional[str] = None
     notes: Optional[str] = None
@@ -130,7 +132,7 @@ class Note(BaseModel):
 
     id: Optional[int] = None
     application_id: int
-    content: str
+    content: NonEmptyStr
     created_at: Optional[datetime] = None
 
 

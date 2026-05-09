@@ -225,9 +225,12 @@ def update_application(app_id: int, data: ApplicationUpdate):
         location_address=data.location_address,
     )
 
-    updated = service.update(app_id, update_data)
-    if not updated:
-        raise HTTPException(status_code=500, detail="Failed to update application")
+    try:
+        updated = service.update(app_id, update_data)
+        if not updated:
+            raise HTTPException(status_code=500, detail="Failed to update application")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     return app_to_response(updated)
 

@@ -1,16 +1,18 @@
 """Pydantic schemas for API request/response models"""
 
 from datetime import date, datetime
-from typing import Optional, Any
-from pydantic import BaseModel
+from typing import Optional, Any, Annotated
+from pydantic import BaseModel, StringConstraints
 
 from backend.constants.enums import ApplicationStatus, WorkLocation
+
+NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 # Application schemas
 class ApplicationBase(BaseModel):
-    company_name: str
-    position: str
+    company_name: NonEmptyStr
+    position: NonEmptyStr
     applied_at: date
     source: Optional[str] = None
     url: Optional[str] = None
@@ -28,8 +30,8 @@ class ApplicationCreate(ApplicationBase):
 
 class ApplicationUpdate(BaseModel):
     """Request model for updating an application (metadata only, not status)"""
-    company_name: Optional[str] = None  # Changing company will cleanup orphaned companies
-    position: Optional[str] = None
+    company_name: Optional[NonEmptyStr] = None  # Changing company will cleanup orphaned companies
+    position: Optional[NonEmptyStr] = None
     source: Optional[str] = None
     url: Optional[str] = None
     notes: Optional[str] = None
@@ -293,7 +295,7 @@ class NoteListResponse(BaseModel):
 # Company alias schemas
 class AliasCreate(BaseModel):
     """Request model for creating an alias"""
-    alias: str
+    alias: NonEmptyStr
 
 
 class AliasResponse(BaseModel):
@@ -354,7 +356,7 @@ class ValidStatusesResponse(BaseModel):
 # Banned company schemas
 class BannedCompanyCreate(BaseModel):
     """Request model for banning a company"""
-    name: str
+    name: NonEmptyStr
     reason: Optional[str] = None
 
 
@@ -385,7 +387,7 @@ class BannedCheckResponse(BaseModel):
 # Banned source schemas
 class BannedSourceCreate(BaseModel):
     """Request model for banning a source"""
-    name: str
+    name: NonEmptyStr
     reason: Optional[str] = None
 
 

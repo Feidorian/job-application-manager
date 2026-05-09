@@ -20,6 +20,14 @@ class ApplicationService:
         self.company_table = CompanyTable()
         self.event_table = EventTable()
 
+    @staticmethod
+    def _require_non_empty(value: str, field_name: str) -> str:
+        """Ensure required text fields are not empty after trimming."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError(f"{field_name} is required")
+        return cleaned
+
     def create(self, data: ApplicationCreate, selected_company_id: Optional[int] = None) -> Application:
         """
         Create a new application.
@@ -27,22 +35,28 @@ class ApplicationService:
         If selected_company_id is provided, links to that company.
         Otherwise, finds or creates a company with the given name.
         """
+        cleaned_company_name = self._require_non_empty(data.company_name, "Company name")
+        cleaned_position = self._require_non_empty(data.position, "Position")
+
         if selected_company_id:
             company = self.company_table.get_by_id(selected_company_id)
             if not company:
                 raise ValueError(f"Company with ID {selected_company_id} not found")
             company_id = selected_company_id
+            # Keep raw name populated even when linking an existing company.
+            company_name_raw = cleaned_company_name or company.name
         else:
             # Find existing company or create new one
-            company = self.company_table.get_by_name(data.company_name)
+            company = self.company_table.get_by_name(cleaned_company_name)
             if not company:
-                company = self.company_table.create(data.company_name)
+                company = self.company_table.create(cleaned_company_name)
             company_id = company.id
+            company_name_raw = cleaned_company_name
 
         return self.app_table.create(
             company_id=company_id,
-            company_name_raw=data.company_name,
-            position=data.position,
+            company_name_raw=company_name_raw,
+            position=cleaned_position,
             applied_at=data.applied_at,
             initial_status=data.initial_status,
             source=data.source,
@@ -87,22 +101,27 @@ class ApplicationService:
 
         # Handle company change
         if data.company_name is not None:
+            cleaned_company_name = self._require_non_empty(data.company_name, "Company name")
             app = self.app_table.get_by_id(app_id)
             if app:
                 old_company_id = app.company_id
 
                 # Find existing company or create new one
-                company = self.company_table.get_by_name(data.company_name)
+                company = self.company_table.get_by_name(cleaned_company_name)
                 if not company:
-                    company = self.company_table.create(data.company_name)
+                    company = self.company_table.create(cleaned_company_name)
                 company_id = company.id
-                company_name_raw = data.company_name
+                company_name_raw = cleaned_company_name
+
+        cleaned_position = None
+        if data.position is not None:
+            cleaned_position = self._require_non_empty(data.position, "Position")
 
         result = self.app_table.update(
             app_id=app_id,
             company_id=company_id,
             company_name_raw=company_name_raw,
-            position=data.position,
+            position=cleaned_position,
             source=data.source,
             url=data.url,
             notes=data.notes,

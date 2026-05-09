@@ -12,9 +12,17 @@ from backend.db.connection import get_cursor
 class CompanyTable:
     """Database operations for companies"""
 
+    @staticmethod
+    def _require_non_empty(value: str, field_name: str) -> str:
+        """Validate required text fields before persisting."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError(f"{field_name} is required")
+        return cleaned
+
     def create(self, name: str) -> Company:
         """Create a new company"""
-        name = name.strip()
+        name = self._require_non_empty(name, "Company name")
         with get_cursor() as (conn, cursor):
             now = datetime.now()
             cursor.execute(
@@ -46,6 +54,9 @@ class CompanyTable:
 
     def get_by_name(self, name: str) -> Optional[Company]:
         """Get a company by exact name"""
+        name = name.strip()
+        if not name:
+            return None
         with get_cursor() as (conn, cursor):
             cursor.execute(
                 "SELECT * FROM companies WHERE name = ?",
@@ -120,7 +131,7 @@ class CompanyTable:
 
     def update(self, company_id: int, name: str) -> Optional[Company]:
         """Update a company's name"""
-        name = name.strip()
+        name = self._require_non_empty(name, "Company name")
         with get_cursor() as (conn, cursor):
             now = datetime.now()
             cursor.execute(

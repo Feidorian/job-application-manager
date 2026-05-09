@@ -17,6 +17,14 @@ class ApplicationTable:
         """Trim whitespace from optional string"""
         return value.strip() if value else value
 
+    @staticmethod
+    def _require_non_empty(value: str, field_name: str) -> str:
+        """Validate required text fields before persisting."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError(f"{field_name} is required")
+        return cleaned
+
     def create(
         self,
         company_id: int,
@@ -33,8 +41,8 @@ class ApplicationTable:
     ) -> Application:
         """Create a new application with initial status event"""
         # Trim all string fields
-        company_name_raw = company_name_raw.strip()
-        position = position.strip()
+        company_name_raw = self._require_non_empty(company_name_raw, "Company name")
+        position = self._require_non_empty(position, "Position")
         source = self._trim(source)
         url = self._trim(url)
         location_address = self._trim(location_address)
@@ -203,6 +211,11 @@ class ApplicationTable:
         url = self._trim(url)
         notes = self._trim(notes)
         location_address = self._trim(location_address)
+
+        if company_name_raw is not None and not company_name_raw:
+            raise ValueError("Company name is required")
+        if position is not None and not position:
+            raise ValueError("Position is required")
 
         with get_cursor() as (conn, cursor):
             now = datetime.now()

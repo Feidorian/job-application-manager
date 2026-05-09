@@ -29,14 +29,14 @@ def resume_to_response(resume) -> ResumeResponse:
 @router.post("", response_model=ResumeResponse, status_code=201)
 async def create_resume(
     label: str = Form(...),
-    version: int = Form(...),
+    version: Optional[int] = Form(None),
     description: Optional[str] = Form(None),
     file: UploadFile = File(...),
 ):
     """Create a new resume"""
     if not label.strip():
         raise HTTPException(status_code=400, detail="Label cannot be empty")
-    if version < 1:
+    if version is not None and version < 1:
         raise HTTPException(status_code=400, detail="Version must be >= 1")
     if file.content_type != "application/pdf":
         raise HTTPException(status_code=400, detail="Only PDF files are supported")

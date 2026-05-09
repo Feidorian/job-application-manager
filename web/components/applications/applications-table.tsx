@@ -43,6 +43,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { applicationsApi, bannedCompaniesApi } from "@/lib/api";
@@ -82,6 +92,7 @@ export function ApplicationsTable() {
   const [sortField, setSortField] = useState<SortField>("applied_at");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [fileViewerApp, setFileViewerApp] = useState<Application | null>(null);
+  const [appToPermanentlyDelete, setAppToPermanentlyDelete] = useState<Application | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["applications", { status: statusFilter, all: showDeleted }],
@@ -123,6 +134,20 @@ export function ApplicationsTable() {
     },
     onError: () => {
       toast.error("Failed to restore application");
+    },
+  });
+
+  const hardDeleteMutation = useMutation({
+    mutationFn: (id: number) => applicationsApi.delete(id, true),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["applications"] });
+      toast.success("Application permanently deleted");
+    },
+    onError: () => {
+      toast.error("Failed to permanently delete application");
+    },
+    onSettled: () => {
+      setAppToPermanentlyDelete(null);
     },
   });
 
@@ -468,12 +493,19 @@ export function ApplicationsTable() {
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         {app.is_deleted ? (
-                          <DropdownMenuItem
-                            onClick={() => restoreMutation.mutate(app.id)}
-                          >
-                            <RotateCcw className="mr-2 h-4 w-4" />
-                            Restore
-                          </DropdownMenuItem>
+                          <>
+                            <DropdownMenuItem onClick={() => restoreMutation.mutate(app.id)}>
+                              <RotateCcw className="mr-2 h-4 w-4" />
+                              Restore
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className="text-destructive"
+                              onClick={() => setAppToPermanentlyDelete(app)}
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" />
+                              Permanently Delete
+                            </DropdownMenuItem>
+                          </>
                         ) : (
                           <DropdownMenuItem
                             className="text-destructive"
@@ -496,6 +528,38 @@ export function ApplicationsTable() {
       <div className="text-sm text-muted-foreground">
         Showing {filteredAndSortedApps.length} of {data?.total || 0} applications
       </div>
+
+      <AlertDialog
+        open={appToPermanentlyDelete !== null}
+        onOpenChange={(open) => !open && setAppToPermanentlyDelete(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Permanently Delete Application</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to permanently delete &quot;
+              {appToPermanentlyDelete
+                ? `${appToPermanentlyDelete.company_name || appToPermanentlyDelete.company_name_raw} - ${appToPermanentlyDelete.position}`
+                : ""}
+              &quot;? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={hardDeleteMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (appToPermanentlyDelete) {
+                  hardDeleteMutation.mutate(appToPermanentlyDelete.id);
+                }
+              }}
+              disabled={hardDeleteMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {hardDeleteMutation.isPending ? "Deleting..." : "Permanently Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* File viewer dialog */}
       {fileViewerApp && (

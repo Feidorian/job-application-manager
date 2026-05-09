@@ -14,7 +14,6 @@ import { StructuredContentEditor } from "@/components/resumes/structured-content
 
 export interface ResumeFormSubmitPayload {
   label: string;
-  version: number;
   description: string | null;
   extractedText: string | null;
   structuredContent: Record<string, unknown> | null;
@@ -94,7 +93,6 @@ export function ResumeForm({
 
     await onSubmit({
       label: label.trim(),
-      version: computedVersion,
       description: description.trim() || null,
       extractedText: extractedText.trim() || null,
       structuredContent,
@@ -135,7 +133,7 @@ export function ResumeForm({
           </Label>
           <Input id="resume-version" value={String(computedVersion)} readOnly />
           <p className="text-xs text-muted-foreground">
-            Auto Generated.
+            Preview only. Final version is assigned on save from the latest version for this label.
           </p>
         </div>
       </div>

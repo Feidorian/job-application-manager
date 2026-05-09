@@ -13,6 +13,26 @@ from backend.models import Resume
 class ResumeTable:
     """Database operations for resumes"""
 
+    def get_latest_version_for_label(self, label: str) -> Optional[int]:
+        """Get highest version for a label (case-insensitive, trimmed)."""
+        normalized_label = label.strip()
+        if not normalized_label:
+            return None
+
+        with get_cursor() as (conn, cursor):
+            cursor.execute(
+                """
+                SELECT MAX(version) AS latest_version
+                FROM resumes
+                WHERE LOWER(TRIM(label)) = LOWER(?)
+                """,
+                (normalized_label,),
+            )
+            row = cursor.fetchone()
+            if not row or row["latest_version"] is None:
+                return None
+            return int(row["latest_version"])
+
     def create(
         self,
         label: str,

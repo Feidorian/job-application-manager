@@ -2,13 +2,13 @@
 
 from backend.db.connection import get_cursor
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 TABLES = """
 -- Companies table
 CREATE TABLE IF NOT EXISTS companies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -40,8 +40,8 @@ CREATE TABLE IF NOT EXISTS resumes (
 CREATE TABLE IF NOT EXISTS applications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     company_id INTEGER NOT NULL,
-    company_name_raw TEXT NOT NULL,
-    position TEXT NOT NULL,
+    company_name_raw TEXT NOT NULL CHECK (length(trim(company_name_raw)) > 0),
+    position TEXT NOT NULL CHECK (length(trim(position)) > 0),
     applied_at DATE NOT NULL,
     source TEXT,
     url TEXT,
@@ -497,6 +497,117 @@ def _run_migrations(cursor) -> None:
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+
+    # Migration v15: enforce non-empty required company/application text fields
+    company_placeholder = "[REQUIRED: UPDATE COMPANY NAME]"
+    position_placeholder = "[REQUIRED: UPDATE POSITION]"
+
+    # Normalize existing company names and keep them unique after trimming
+    cursor.execute("SELECT id, name FROM companies ORDER BY id")
+    company_rows = cursor.fetchall()
+    normalized_names: set[str] = set()
+    for row in company_rows:
+        company_id = row["id"]
+        original_name = row["name"] or ""
+        base_name = original_name.strip()
+        if not base_name:
+            base_name = f"{company_placeholder} #{company_id}"
+
+        candidate_name = base_name
+        if candidate_name.lower() in normalized_names:
+            candidate_name = f"{base_name} #{company_id}"
+            suffix = 2
+            while candidate_name.lower() in normalized_names:
+                candidate_name = f"{base_name} ({suffix})"
+                suffix += 1
+
+        normalized_names.add(candidate_name.lower())
+        if candidate_name != original_name:
+            cursor.execute(
+                "UPDATE companies SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (candidate_name, company_id),
+            )
+
+    # Normalize application required text fields and backfill explicit placeholders
+    cursor.execute("UPDATE applications SET company_name_raw = trim(company_name_raw)")
+    cursor.execute("UPDATE applications SET position = trim(position)")
+    cursor.execute(
+        """
+        UPDATE applications
+        SET company_name_raw = ?
+        WHERE company_name_raw IS NULL OR length(trim(company_name_raw)) = 0
+        """,
+        (company_placeholder,),
+    )
+    cursor.execute(
+        """
+        UPDATE applications
+        SET position = ?
+        WHERE position IS NULL OR length(trim(position)) = 0
+        """,
+        (position_placeholder,),
+    )
+
+    # Rebuild companies table if CHECK constraint is missing
+    cursor.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='companies'")
+    companies_sql_row = cursor.fetchone()
+    companies_sql = (companies_sql_row["sql"] if companies_sql_row else "") or ""
+    if "trim(name)) > 0" not in companies_sql.lower():
+        cursor.execute("""
+            CREATE TABLE companies_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("""
+            INSERT INTO companies_new (id, name, created_at, updated_at)
+            SELECT id, name, created_at, updated_at
+            FROM companies
+        """)
+        cursor.execute("DROP TABLE companies")
+        cursor.execute("ALTER TABLE companies_new RENAME TO companies")
+
+    # Rebuild applications table if required CHECK constraints are missing
+    cursor.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='applications'")
+    applications_sql_row = cursor.fetchone()
+    applications_sql = (applications_sql_row["sql"] if applications_sql_row else "") or ""
+    if (
+        "trim(company_name_raw)) > 0" not in applications_sql.lower()
+        or "trim(position)) > 0" not in applications_sql.lower()
+    ):
+        cursor.execute("""
+            CREATE TABLE applications_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                company_id INTEGER NOT NULL,
+                company_name_raw TEXT NOT NULL CHECK (length(trim(company_name_raw)) > 0),
+                position TEXT NOT NULL CHECK (length(trim(position)) > 0),
+                applied_at DATE NOT NULL,
+                source TEXT,
+                url TEXT,
+                notes TEXT,
+                resume_id INTEGER,
+                work_location TEXT,
+                location_address TEXT,
+                is_deleted INTEGER NOT NULL DEFAULT 0,
+                deleted_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE RESTRICT,
+                FOREIGN KEY (resume_id) REFERENCES resumes(id) ON DELETE RESTRICT
+            )
+        """)
+        cursor.execute("""
+            INSERT INTO applications_new
+            (id, company_id, company_name_raw, position, applied_at, source, url, notes,
+             resume_id, work_location, location_address, is_deleted, deleted_at, created_at, updated_at)
+            SELECT id, company_id, company_name_raw, position, applied_at, source, url, notes,
+                   resume_id, work_location, location_address, is_deleted, deleted_at, created_at, updated_at
+            FROM applications
+        """)
+        cursor.execute("DROP TABLE applications")
+        cursor.execute("ALTER TABLE applications_new RENAME TO applications")
 
     # Re-enable foreign keys after migration
     cursor.execute("PRAGMA foreign_keys = ON")

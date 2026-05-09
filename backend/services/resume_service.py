@@ -18,19 +18,26 @@ class ResumeService:
     def create(
         self,
         label: str,
-        version: int,
+        version: Optional[int],
         description: Optional[str],
         pdf_blob: bytes,
     ) -> Resume:
-        """Create a new resume record if hash is unique"""
+        """Create a new resume record with server-assigned version."""
         file_hash = hashlib.sha256(pdf_blob).hexdigest()
         existing = self.table.get_by_hash(file_hash)
         if existing:
             raise ValueError("Resume already exists (duplicate file hash)")
 
+        cleaned_label = label.strip()
+        if not cleaned_label:
+            raise ValueError("Label cannot be empty")
+
+        latest_version = self.table.get_latest_version_for_label(cleaned_label)
+        next_version = (latest_version + 1) if latest_version is not None else 1
+
         return self.table.create(
-            label=label,
-            version=version,
+            label=cleaned_label,
+            version=next_version,
             description=description,
             pdf_blob=pdf_blob,
             file_hash=file_hash,
