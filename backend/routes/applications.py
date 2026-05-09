@@ -43,6 +43,7 @@ def app_to_response(app, file_count: int = 0) -> ApplicationResponse:
         source=app.source,
         url=app.url,
         notes=app.notes,
+        resume_id=app.resume_id,
         work_location=app.work_location,
         location_address=app.location_address,
         is_deleted=app.is_deleted,
@@ -168,6 +169,7 @@ def create_application(data: ApplicationCreate):
         source=data.source,
         url=data.url,
         notes=None,  # Don't save to notes field, use notes table instead
+        resume_id=data.resume_id,
         work_location=data.work_location,
         location_address=data.location_address,
         initial_status=data.initial_status,
@@ -218,6 +220,7 @@ def update_application(app_id: int, data: ApplicationUpdate):
         source=data.source,
         url=data.url,
         notes=None,  # Notes are now managed separately via the notes API
+        resume_id=data.resume_id,
         work_location=data.work_location,
         location_address=data.location_address,
     )

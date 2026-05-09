@@ -1,7 +1,7 @@
 """Pydantic schemas for API request/response models"""
 
 from datetime import date, datetime
-from typing import Optional
+from typing import Optional, Any
 from pydantic import BaseModel
 
 from backend.constants.enums import ApplicationStatus, WorkLocation
@@ -15,6 +15,7 @@ class ApplicationBase(BaseModel):
     source: Optional[str] = None
     url: Optional[str] = None
     notes: Optional[str] = None
+    resume_id: Optional[int] = None
     work_location: Optional[WorkLocation] = None
     location_address: Optional[str] = None  # City/address for hybrid/onsite jobs
     initial_status: ApplicationStatus = ApplicationStatus.APPLIED
@@ -32,6 +33,7 @@ class ApplicationUpdate(BaseModel):
     source: Optional[str] = None
     url: Optional[str] = None
     notes: Optional[str] = None
+    resume_id: Optional[int] = None
     work_location: Optional[WorkLocation] = None
     location_address: Optional[str] = None  # City/address for hybrid/onsite jobs
 
@@ -49,6 +51,7 @@ class ApplicationResponse(BaseModel):
     source: Optional[str] = None
     url: Optional[str] = None
     notes: Optional[str] = None
+    resume_id: Optional[int] = None
     work_location: Optional[WorkLocation] = None
     location_address: Optional[str] = None  # City/address for hybrid/onsite jobs
     is_deleted: bool = False
@@ -522,20 +525,37 @@ class FitAnalysisResponse(BaseModel):
     recommendations: list[str]
 
 
-# Resume storage schemas
-class ResumeInfoResponse(BaseModel):
-    """Response model for stored resume info"""
-    has_resume: bool
-    filename: Optional[str] = None
-    mime_type: Optional[str] = None
-    uploaded_at: Optional[str] = None
+# Resume schemas
+class ResumeUpdateRequest(BaseModel):
+    """Request model for updating resume metadata"""
+    label: Optional[str] = None
+    version: Optional[int] = None
+    description: Optional[str] = None
 
 
-class ResumeDataResponse(BaseModel):
-    """Response model for resume with data"""
-    has_resume: bool
-    filename: Optional[str] = None
-    mime_type: Optional[str] = None
-    uploaded_at: Optional[str] = None
-    data: Optional[str] = None  # Base64-encoded resume data
+class ResumeResponse(BaseModel):
+    """Response model for a resume"""
+    id: int
+    label: str
+    version: int
+    description: Optional[str] = None
+    file_hash: str
+    extracted_text: Optional[str] = None
+    structured_content: Optional[dict[str, Any]] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ResumeDetailResponse(ResumeResponse):
+    """Response model for a resume including optional PDF data"""
+    pdf_data: Optional[str] = None
+
+
+class ResumeListResponse(BaseModel):
+    """Response model for resume list"""
+    resumes: list[ResumeResponse]
+    total: int
 

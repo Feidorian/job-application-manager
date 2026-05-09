@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.db.schema import init_db
 
-from backend.routes import applications, stats, companies, config, goals, notes, backup, banned, files, banned_sources, llm, job_search
+from backend.routes import applications, stats, companies, config, goals, notes, backup, banned, files, banned_sources, llm, job_search, resumes
 
 
 @asynccontextmanager
@@ -45,6 +45,7 @@ app.include_router(banned_sources.router, prefix="/api/banned-sources", tags=["b
 app.include_router(files.router, prefix="/api/applications", tags=["files"])
 app.include_router(llm.router, prefix="/api/llm", tags=["llm"])
 app.include_router(job_search.router, prefix="/api/job-search", tags=["job-search"])
+app.include_router(resumes.router, prefix="/api/resumes", tags=["resumes"])
 
 
 @app.get("/api/health")

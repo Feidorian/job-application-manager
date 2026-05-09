@@ -27,6 +27,7 @@ export interface Application {
   source: string | null;
   url: string | null;
   notes: string | null;
+  resume_id: number | null;
   work_location: WorkLocation | null;
   location_address: string | null;  // City/address for hybrid/onsite jobs
   is_deleted: boolean;
@@ -43,6 +44,7 @@ export interface ApplicationCreate {
   source?: string | null;
   url?: string | null;
   notes?: string | null;
+  resume_id?: number | null;
   work_location?: WorkLocation | null;
   location_address?: string | null;  // City/address for hybrid/onsite jobs
   initial_status?: ApplicationStatus;
@@ -55,6 +57,7 @@ export interface ApplicationUpdate {
   source?: string | null;
   url?: string | null;
   notes?: string | null;
+  resume_id?: number | null;
   work_location?: WorkLocation | null;
   location_address?: string | null;  // City/address for hybrid/onsite jobs
 }
@@ -445,7 +448,35 @@ export interface FitAnalysis {
   recommendations: string[];
 }
 
-// Resume storage types
+// Resume types
+export interface Resume {
+  id: number;
+  label: string;
+  version: number;
+  description: string | null;
+  file_hash: string;
+  extracted_text: string | null;
+  structured_content: Record<string, unknown> | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ResumeDetail extends Resume {
+  pdf_data?: string | null;
+}
+
+export interface ResumeListResponse {
+  resumes: Resume[];
+  total: number;
+}
+
+export interface ResumeUpdate {
+  label?: string | null;
+  version?: number | null;
+  description?: string | null;
+}
+
+// Legacy compatibility for job-fit page
 export interface ResumeInfo {
   has_resume: boolean;
   filename?: string | null;

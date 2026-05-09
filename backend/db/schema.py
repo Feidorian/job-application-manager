@@ -2,7 +2,7 @@
 
 from backend.db.connection import get_cursor
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 TABLES = """
 -- Companies table
@@ -21,6 +21,20 @@ CREATE TABLE IF NOT EXISTS company_aliases (
     FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
 );
 
+-- Resumes table
+CREATE TABLE IF NOT EXISTS resumes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    description TEXT,
+    pdf_blob BLOB NOT NULL,
+    file_hash TEXT NOT NULL UNIQUE,
+    extracted_text TEXT,
+    structured_content TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Applications table with soft delete support
 -- Note: status is tracked via application_events table (event sourcing)
 CREATE TABLE IF NOT EXISTS applications (
@@ -32,13 +46,15 @@ CREATE TABLE IF NOT EXISTS applications (
     source TEXT,
     url TEXT,
     notes TEXT,
+    resume_id INTEGER,
     work_location TEXT,
     location_address TEXT,
     is_deleted INTEGER NOT NULL DEFAULT 0,
     deleted_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE RESTRICT
+    FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE RESTRICT,
+    FOREIGN KEY (resume_id) REFERENCES resumes(id) ON DELETE RESTRICT
 );
 
 -- Application events for tracking status changes (event sourcing)
@@ -172,6 +188,7 @@ CREATE INDEX IF NOT EXISTS idx_applications_company_id ON applications(company_i
 CREATE INDEX IF NOT EXISTS idx_applications_applied_at ON applications(applied_at);
 CREATE INDEX IF NOT EXISTS idx_applications_is_deleted ON applications(is_deleted);
 CREATE INDEX IF NOT EXISTS idx_applications_work_location ON applications(work_location);
+CREATE INDEX IF NOT EXISTS idx_applications_resume_id ON applications(resume_id);
 CREATE INDEX IF NOT EXISTS idx_application_events_application_id ON application_events(application_id);
 CREATE INDEX IF NOT EXISTS idx_application_events_timestamp ON application_events(application_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_application_notes_application_id ON application_notes(application_id);
@@ -181,6 +198,16 @@ CREATE INDEX IF NOT EXISTS idx_goals_period ON goals(period_start, period_end);
 CREATE INDEX IF NOT EXISTS idx_banned_companies_name ON banned_companies(name);
 CREATE INDEX IF NOT EXISTS idx_banned_sources_name ON banned_sources(name);
 CREATE INDEX IF NOT EXISTS idx_application_files_application_id ON application_files(application_id);
+CREATE INDEX IF NOT EXISTS idx_resumes_file_hash ON resumes(file_hash);
+CREATE INDEX IF NOT EXISTS idx_job_search_results_first_seen_at ON job_search_results(first_seen_at DESC);
+CREATE INDEX IF NOT EXISTS idx_job_search_results_last_seen_at ON job_search_results(last_seen_at DESC);
+CREATE INDEX IF NOT EXISTS idx_job_search_results_job_url ON job_search_results(job_url);
+CREATE INDEX IF NOT EXISTS idx_job_search_results_llm_score ON job_search_results(llm_score DESC);
+CREATE INDEX IF NOT EXISTS idx_job_search_results_is_hidden ON job_search_results(is_hidden);
+CREATE INDEX IF NOT EXISTS idx_job_search_filters_type ON job_search_filters(filter_type);
+CREATE INDEX IF NOT EXISTS idx_job_search_filters_keyword ON job_search_filters(keyword);
+CREATE INDEX IF NOT EXISTS idx_suggested_bans_status ON suggested_bans(status);
+CREATE INDEX IF NOT EXISTS idx_suggested_bans_company ON suggested_bans(company_name);
 """
 
 
@@ -190,11 +217,11 @@ def init_db() -> None:
         # Create tables
         cursor.executescript(TABLES)
 
-        # Create indexes
-        cursor.executescript(INDEXES)
-
         # Run migrations for existing databases
         _run_migrations(cursor)
+
+        # Create indexes after migrations (some indexes depend on migrated columns)
+        cursor.executescript(INDEXES)
 
         # Set schema version if not set
         cursor.execute("SELECT version FROM schema_version LIMIT 1")
@@ -415,6 +442,31 @@ def _run_migrations(cursor) -> None:
     if "search_offset" not in jsr_columns:
         cursor.execute("ALTER TABLE job_search_results ADD COLUMN search_offset INTEGER DEFAULT 0")
 
+    # Migration v14: Add resumes table and applications.resume_id FK column
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='resumes'")
+    if not cursor.fetchone():
+        cursor.execute("""
+            CREATE TABLE resumes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                label TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                description TEXT,
+                pdf_blob BLOB NOT NULL,
+                file_hash TEXT NOT NULL UNIQUE,
+                extracted_text TEXT,
+                structured_content TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+    cursor.execute("PRAGMA table_info(applications)")
+    application_columns = {row["name"] for row in cursor.fetchall()}
+    if "resume_id" not in application_columns:
+        cursor.execute(
+            "ALTER TABLE applications ADD COLUMN resume_id INTEGER REFERENCES resumes(id) ON DELETE RESTRICT"
+        )
+
     # Migration v9: Add job_search_filters table
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='job_search_filters'")
     if not cursor.fetchone():
@@ -430,8 +482,6 @@ def _run_migrations(cursor) -> None:
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_job_search_filters_type ON job_search_filters(filter_type)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_job_search_filters_keyword ON job_search_filters(keyword)")
 
     # Migration v9: Add suggested_bans table
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='suggested_bans'")
@@ -447,19 +497,6 @@ def _run_migrations(cursor) -> None:
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_suggested_bans_status ON suggested_bans(status)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_suggested_bans_company ON suggested_bans(company_name)")
-
-    # Create v9 indexes (these depend on columns added in migrations)
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_job_search_results_first_seen_at ON job_search_results(first_seen_at DESC)")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_job_search_results_last_seen_at ON job_search_results(last_seen_at DESC)")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_job_search_results_job_url ON job_search_results(job_url)")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_job_search_results_llm_score ON job_search_results(llm_score DESC)")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_job_search_results_is_hidden ON job_search_results(is_hidden)")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_job_search_filters_type ON job_search_filters(filter_type)")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_job_search_filters_keyword ON job_search_filters(keyword)")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_suggested_bans_status ON suggested_bans(status)")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_suggested_bans_company ON suggested_bans(company_name)")
 
     # Re-enable foreign keys after migration
     cursor.execute("PRAGMA foreign_keys = ON")

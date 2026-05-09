@@ -44,6 +44,10 @@ import type {
   LLMConfig,
   LLMConfigUpdate,
   FitAnalysis,
+  Resume,
+  ResumeDetail,
+  ResumeListResponse,
+  ResumeUpdate,
   ResumeInfo,
   ResumeData,
   JobSearchResponse,
@@ -592,19 +596,30 @@ export const llmApi = {
 
 // Resume API
 export const resumeApi = {
-  getInfo: async (): Promise<ResumeInfo> => {
-    return fetchApi("/api/config/resume/info");
+  list: async (): Promise<ResumeListResponse> => {
+    return fetchApi("/api/resumes");
   },
 
-  getData: async (): Promise<ResumeData> => {
-    return fetchApi("/api/config/resume/data");
+  get: async (id: number, includeBlob: boolean = false): Promise<ResumeDetail> => {
+    const query = includeBlob ? "?include_blob=true" : "";
+    return fetchApi(`/api/resumes/${id}${query}`);
   },
 
-  upload: async (file: File): Promise<ResumeInfo> => {
+  create: async (data: {
+    label: string;
+    version: number;
+    description?: string | null;
+    file: File;
+  }): Promise<Resume> => {
     const formData = new FormData();
-    formData.append("file", file);
+    formData.append("label", data.label);
+    formData.append("version", data.version.toString());
+    if (data.description) {
+      formData.append("description", data.description);
+    }
+    formData.append("file", data.file);
 
-    const url = `${API_URL}/api/config/resume`;
+    const url = `${API_URL}/api/resumes`;
     const response = await fetch(url, {
       method: "POST",
       body: formData,
@@ -612,16 +627,79 @@ export const resumeApi = {
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ detail: "Unknown error" }));
-      throw new ApiError(response.status, error.detail || "Upload failed");
+      throw new ApiError(response.status, error.detail || "Resume upload failed");
     }
 
     return response.json();
   },
 
-  delete: async (): Promise<void> => {
-    return fetchApi("/api/config/resume", {
+  update: async (id: number, data: ResumeUpdate): Promise<Resume> => {
+    return fetchApi(`/api/resumes/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  deleteById: async (id: number): Promise<void> => {
+    return fetchApi(`/api/resumes/${id}`, {
       method: "DELETE",
     });
+  },
+
+  // Legacy compatibility wrappers used by job-fit page
+  getInfo: async (): Promise<ResumeInfo> => {
+    const response = await resumeApi.list();
+    if (response.total === 0) {
+      return { has_resume: false };
+    }
+
+    const latest = response.resumes[0];
+    return {
+      has_resume: true,
+      filename: `${latest.label}.pdf`,
+      mime_type: "application/pdf",
+      uploaded_at: latest.updated_at ?? latest.created_at ?? null,
+    };
+  },
+
+  getData: async (): Promise<ResumeData> => {
+    const response = await resumeApi.list();
+    if (response.total === 0) {
+      return { has_resume: false };
+    }
+
+    const latest = response.resumes[0];
+    const detail = await resumeApi.get(latest.id, true);
+    return {
+      has_resume: true,
+      filename: `${latest.label}.pdf`,
+      mime_type: "application/pdf",
+      uploaded_at: latest.updated_at ?? latest.created_at ?? null,
+      data: detail.pdf_data ?? null,
+    };
+  },
+
+  upload: async (file: File): Promise<ResumeInfo> => {
+    const uploaded = await resumeApi.create({
+      label: file.name.replace(/\.pdf$/i, "") || "Resume",
+      version: 1,
+      description: null,
+      file,
+    });
+    return {
+      has_resume: true,
+      filename: `${uploaded.label}.pdf`,
+      mime_type: "application/pdf",
+      uploaded_at: uploaded.updated_at ?? uploaded.created_at ?? null,
+    };
+  },
+
+  delete: async (): Promise<void> => {
+    const response = await resumeApi.list();
+    if (response.total === 0) {
+      return;
+    }
+    return resumeApi.deleteById(response.resumes[0].id);
   },
 };
 

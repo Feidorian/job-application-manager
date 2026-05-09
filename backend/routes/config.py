@@ -1,13 +1,10 @@
 """Config routes"""
 
-import base64
-from datetime import datetime
-
-from fastapi import APIRouter, HTTPException, UploadFile, File
+from fastapi import APIRouter, HTTPException
 
 from backend.services.config_service import ConfigService
 
-from backend.schemas import ConfigResponse, ConfigUpdateRequest, ConfigListResponse, ResumeInfoResponse, ResumeDataResponse
+from backend.schemas import ConfigResponse, ConfigUpdateRequest, ConfigListResponse
 
 router = APIRouter()
 
@@ -40,82 +37,7 @@ def reset_config():
     service.reset()
 
 
-# Resume storage endpoints - MUST be before /{key} routes to avoid conflicts
-@router.get("/resume/info", response_model=ResumeInfoResponse)
-def get_resume_info():
-    """Get information about stored resume (without the data)"""
-    service = ConfigService()
-    filename = service.get("resume_filename")
-    mime_type = service.get("resume_mime_type")
-    uploaded_at = service.get("resume_uploaded_at")
-
-    return ResumeInfoResponse(
-        has_resume=filename is not None,
-        filename=filename,
-        mime_type=mime_type,
-        uploaded_at=uploaded_at,
-    )
-
-
-@router.get("/resume/data", response_model=ResumeDataResponse)
-def get_resume_data():
-    """Get stored resume with data"""
-    service = ConfigService()
-    filename = service.get("resume_filename")
-    mime_type = service.get("resume_mime_type")
-    uploaded_at = service.get("resume_uploaded_at")
-    data = service.get("resume_data")
-
-    return ResumeDataResponse(
-        has_resume=filename is not None,
-        filename=filename,
-        mime_type=mime_type,
-        uploaded_at=uploaded_at,
-        data=data,
-    )
-
-
-@router.post("/resume", response_model=ResumeInfoResponse)
-async def upload_resume(file: UploadFile = File(...)):
-    """Upload and store a resume (image only - vision models cannot process PDFs)"""
-    # Validate file type - only images allowed for AI analysis
-    allowed_types = ["image/jpeg", "image/png", "image/webp", "image/gif"]
-    if file.content_type not in allowed_types:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid file type. Only images (JPEG, PNG, WebP, GIF) are supported for AI analysis. Please upload a screenshot of your resume."
-        )
-
-    # Read and encode file
-    content = await file.read()
-    data_base64 = base64.b64encode(content).decode("utf-8")
-
-    # Store in config
-    service = ConfigService()
-    service.set("resume_filename", file.filename)
-    service.set("resume_mime_type", file.content_type)
-    service.set("resume_uploaded_at", datetime.now().isoformat())
-    service.set("resume_data", data_base64)
-
-    return ResumeInfoResponse(
-        has_resume=True,
-        filename=file.filename,
-        mime_type=file.content_type,
-        uploaded_at=service.get("resume_uploaded_at"),
-    )
-
-
-@router.delete("/resume", status_code=204)
-def delete_resume():
-    """Delete stored resume"""
-    service = ConfigService()
-    service.delete("resume_filename")
-    service.delete("resume_mime_type")
-    service.delete("resume_uploaded_at")
-    service.delete("resume_data")
-
-
-# Generic key routes - MUST be after specific routes like /resume/*
+# Generic key routes
 @router.get("/{key}", response_model=ConfigResponse)
 def get_config(key: str):
     """Get a single configuration value"""

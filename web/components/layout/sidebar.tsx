@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   FileText,
+  Files,
   Building2,
   Settings,
   BarChart3,
@@ -25,6 +26,7 @@ import {
 const navigation = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
   { name: "Applications", href: "/applications", icon: FileText },
+  { name: "Resumes", href: "/resumes", icon: Files },
   { name: "Job Fit", href: "/job-fit", icon: Sparkles, badge: "Beta" },
   { name: "Job Search", href: "/job-search", icon: Search, badge: "Beta" },
   { name: "Companies", href: "/companies", icon: Building2 },

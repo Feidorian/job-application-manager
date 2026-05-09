@@ -27,6 +27,7 @@ class ApplicationTable:
         source: Optional[str] = None,
         url: Optional[str] = None,
         notes: Optional[str] = None,
+        resume_id: Optional[int] = None,
         work_location: Optional[WorkLocation] = None,
         location_address: Optional[str] = None,
     ) -> Application:
@@ -46,10 +47,11 @@ class ApplicationTable:
                 """
                 INSERT INTO applications
                 (company_id, company_name_raw, position, applied_at,
-                 source, url, notes, work_location, location_address, is_deleted, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                 source, url, notes, resume_id, work_location, location_address, is_deleted, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
                 """,
                 (company_id, company_name_raw, position, applied_at, source, url, notes,
+                 resume_id,
                  work_location.value if work_location else None,
                  location_address, now, now)
             )
@@ -74,6 +76,7 @@ class ApplicationTable:
                 source=source,  # Already trimmed above
                 url=url,  # Already trimmed above
                 notes=notes,  # Already trimmed above
+                resume_id=resume_id,
                 work_location=work_location,
                 location_address=location_address,  # Already trimmed above
                 is_deleted=False,
@@ -184,6 +187,7 @@ class ApplicationTable:
         source: Optional[str] = None,
         url: Optional[str] = None,
         notes: Optional[str] = None,
+        resume_id: Optional[int] = None,
         work_location: Optional[WorkLocation] = None,
         location_address: Optional[str] = None,
     ) -> Optional[Application]:
@@ -228,6 +232,10 @@ class ApplicationTable:
             if notes is not None:
                 updates.append("notes = ?")
                 params.append(notes)
+
+            if resume_id is not None:
+                updates.append("resume_id = ?")
+                params.append(resume_id)
 
             if work_location is not None:
                 updates.append("work_location = ?")

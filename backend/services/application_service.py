@@ -48,6 +48,7 @@ class ApplicationService:
             source=data.source,
             url=data.url,
             notes=data.notes,
+            resume_id=data.resume_id,
             work_location=data.work_location,
             location_address=data.location_address,
         )
@@ -105,6 +106,7 @@ class ApplicationService:
             source=data.source,
             url=data.url,
             notes=data.notes,
+            resume_id=data.resume_id,
             work_location=data.work_location,
             location_address=data.location_address,
         )

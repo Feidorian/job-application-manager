@@ -19,7 +19,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Autocomplete } from "@/components/ui/combobox";
 
-import { applicationsApi, companiesApi, bannedCompaniesApi, bannedSourcesApi, filesApi, llmApi } from "@/lib/api";
+import { applicationsApi, companiesApi, bannedCompaniesApi, bannedSourcesApi, filesApi, llmApi, resumeApi } from "@/lib/api";
 import {
   statusLabels,
   workLocationLabels,
@@ -60,7 +60,8 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
     source: application?.source || "",
     url: application?.url || "",
     notes: application?.notes || "",
-    work_location: application?.work_location || "",
+    resume_id: application?.resume_id?.toString() || "none",
+    work_location: application?.work_location || "none",
     location_address: application?.location_address || "",
     initial_status: application?.current_status || "applied",
   });
@@ -71,6 +72,21 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
   const [isScanning, setIsScanning] = useState(false);
 
   const showLocationAddress = formData.work_location === "hybrid" || formData.work_location === "onsite";
+  const hasRequiredFields =
+    formData.company_name.trim().length > 0 &&
+    formData.position.trim().length > 0 &&
+    formData.applied_at.trim().length > 0;
+
+  const hasValidJobUrl = (() => {
+    const url = formData.url.trim();
+    if (!url) return false;
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  })();
 
   // Convert file to base64
   const fileToBase64 = (file: File): Promise<string> => {
@@ -174,6 +190,12 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
     queryFn: () => companiesApi.list(),
   });
 
+  // Fetch resumes for selection
+  const { data: resumesData } = useQuery({
+    queryKey: ["resumes"],
+    queryFn: () => resumeApi.list(),
+  });
+
   // Fetch banned companies for warning
   const { data: bannedData } = useQuery({
     queryKey: ["banned-companies"],
@@ -189,6 +211,7 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
   const sources = sourcesData || [];
   const positions = positionsData || [];
   const companyNames = companiesData?.companies.map((c) => c.name) || [];
+  const resumes = resumesData?.resumes || [];
 
   // Check if the current company name is banned
   const bannedCompany = bannedData?.banned_companies.find(
@@ -251,6 +274,7 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
       url: formData.url.trim() || null,
       notes: formData.notes.trim() || null,
       location_address: formData.location_address.trim() || null,
+      resume_id: formData.resume_id === "none" ? null : Number(formData.resume_id),
     };
 
     if (mode === "create") {
@@ -261,7 +285,8 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
         source: trimmedData.source,
         url: trimmedData.url,
         notes: trimmedData.notes,
-        work_location: (formData.work_location as WorkLocation) || null,
+        resume_id: trimmedData.resume_id,
+        work_location: selectedWorkLocation,
         location_address: trimmedData.location_address,
         initial_status: formData.initial_status as ApplicationStatus,
       });
@@ -271,13 +296,16 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
         position: trimmedData.position,
         source: trimmedData.source,
         url: trimmedData.url,
-        work_location: (formData.work_location as WorkLocation) || null,
+        resume_id: trimmedData.resume_id,
+        work_location: selectedWorkLocation,
         location_address: trimmedData.location_address,
       });
     }
   };
 
   const isPending = createMutation.isPending || updateMutation.isPending;
+  const selectedWorkLocation =
+    formData.work_location === "none" ? null : (formData.work_location as WorkLocation);
 
   return (
     <Card>
@@ -354,12 +382,12 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
               <div className="space-y-2">
                 <label className="text-sm font-medium">Initial Status</label>
                 <Select
-                  value={formData.initial_status}
+                  value={formData.initial_status || "applied"}
                   onValueChange={(value: ApplicationStatus) =>
                     setFormData((prev) => ({ ...prev, initial_status: value }))
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -373,44 +401,52 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
               </div>
             )}
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Work Location</label>
-              <Select
-                value={formData.work_location}
-                onValueChange={(value) =>
-                  setFormData((prev) => ({ ...prev, work_location: value }))
-                }
+            <div className="space-y-2 md:col-span-2">
+              <div
+                className={`grid gap-4 ${
+                  showLocationAddress
+                    ? "md:grid-cols-[auto_minmax(0,1fr)]"
+                    : "md:grid-cols-1"
+                }`}
               >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select location type (optional)" />
-                </SelectTrigger>
-                <SelectContent>
-                  {allWorkLocations.map((loc) => (
-                    <SelectItem key={loc} value={loc}>
-                      {workLocationLabels[loc]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Work Location</label>
+                  <Select
+                    value={formData.work_location}
+                    onValueChange={(value) =>
+                      setFormData((prev) => ({ ...prev, work_location: value }))
+                    }
+                  >
+                    <SelectTrigger className={showLocationAddress ? "w-[220px]" : "w-full"}>
+                      <SelectValue placeholder="Select location type (optional)" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None</SelectItem>
+                      {allWorkLocations.map((loc) => (
+                        <SelectItem key={loc} value={loc}>
+                          {workLocationLabels[loc]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {showLocationAddress && (
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium">Office Location</label>
+                    <Input
+                      value={formData.location_address}
+                      onChange={(e) =>
+                        setFormData((prev) => ({ ...prev, location_address: e.target.value }))
+                      }
+                      placeholder="City, State or full address"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
 
-            {showLocationAddress && (
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Office Location</label>
-                <Input
-                  value={formData.location_address}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, location_address: e.target.value }))
-                  }
-                  placeholder="City, State or full address"
-                />
-                <p className="text-xs text-muted-foreground">
-                  City/address for this {formData.work_location} position
-                </p>
-              </div>
-            )}
-
-            <div className="space-y-2">
+            <div className="space-y-2 md:col-span-2">
               <label className="text-sm font-medium">Source</label>
               <Autocomplete
                 options={sources}
@@ -441,7 +477,19 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
             </div>
 
             <div className="space-y-2 md:col-span-2">
-              <label className="text-sm font-medium">Job Posting URL</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-sm font-medium">Job Posting URL</label>
+                {hasValidJobUrl && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => toast.info("Extract from URL is coming soon")}
+                  >
+                    Extract from URL
+                  </Button>
+                )}
+              </div>
               <Input
                 type="url"
                 value={formData.url}
@@ -450,6 +498,28 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
                 }
                 placeholder="https://..."
               />
+            </div>
+
+            <div className="space-y-2 md:col-span-2">
+              <label className="text-sm font-medium">Resume Used</label>
+              <Select
+                value={formData.resume_id}
+                onValueChange={(value) =>
+                  setFormData((prev) => ({ ...prev, resume_id: value }))
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Select a resume (optional)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">None</SelectItem>
+                  {resumes.map((resume) => (
+                    <SelectItem key={resume.id} value={resume.id.toString()}>
+                      {resume.label} v{resume.version}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             {mode === "create" && (
@@ -577,7 +647,7 @@ export function ApplicationForm({ application, mode }: ApplicationFormProps) {
           </div>
 
           <div className="flex gap-4">
-            <Button type="submit" disabled={isPending}>
+            <Button type="submit" disabled={isPending || !hasRequiredFields}>
               {isPending
                 ? "Saving..."
                 : mode === "create"

@@ -1,0 +1,76 @@
+"""Service layer for resume operations"""
+
+from __future__ import annotations
+
+import hashlib
+from typing import Optional
+
+from backend.db.resume_table import ResumeTable
+from backend.models import Resume
+
+
+class ResumeService:
+    """Business logic for resume operations"""
+
+    def __init__(self):
+        self.table = ResumeTable()
+
+    def create(
+        self,
+        label: str,
+        version: int,
+        description: Optional[str],
+        pdf_blob: bytes,
+    ) -> Resume:
+        """Create a new resume record if hash is unique"""
+        file_hash = hashlib.sha256(pdf_blob).hexdigest()
+        existing = self.table.get_by_hash(file_hash)
+        if existing:
+            raise ValueError("Resume already exists (duplicate file hash)")
+
+        return self.table.create(
+            label=label,
+            version=version,
+            description=description,
+            pdf_blob=pdf_blob,
+            file_hash=file_hash,
+            extracted_text=None,
+            structured_content=None,
+        )
+
+    def get(self, resume_id: int) -> Optional[Resume]:
+        """Get a resume by ID"""
+        return self.table.get_by_id(resume_id)
+
+    def list(self) -> list[Resume]:
+        """List all resumes"""
+        return self.table.list_all()
+
+    def update(
+        self,
+        resume_id: int,
+        label: Optional[str] = None,
+        version: Optional[int] = None,
+        description: Optional[str] = None,
+    ) -> Optional[Resume]:
+        """Update resume metadata"""
+        return self.table.update(
+            resume_id=resume_id,
+            label=label,
+            version=version,
+            description=description,
+        )
+
+    def delete(self, resume_id: int) -> tuple[bool, str]:
+        """Delete a resume if not linked to applications"""
+        existing = self.table.get_by_id(resume_id)
+        if not existing:
+            return False, f"Resume #{resume_id} not found"
+
+        linked_count = self.table.count_application_references(resume_id)
+        if linked_count > 0:
+            return False, f"Cannot delete resume #{resume_id}: linked to {linked_count} application(s)"
+
+        if self.table.delete(resume_id):
+            return True, f"Resume #{resume_id} deleted"
+        return False, f"Failed to delete resume #{resume_id}"

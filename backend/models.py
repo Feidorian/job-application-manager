@@ -1,7 +1,7 @@
 """Pydantic models for JAM"""
 
 from datetime import date, datetime
-from typing import Optional
+from typing import Optional, Any
 
 from pydantic import BaseModel, Field
 
@@ -54,6 +54,7 @@ class Application(BaseModel):
     source: Optional[str] = None
     url: Optional[str] = None
     notes: Optional[str] = None
+    resume_id: Optional[int] = None
     work_location: Optional[WorkLocation] = None
     location_address: Optional[str] = None  # City/address for hybrid/onsite jobs
     is_deleted: bool = False
@@ -98,6 +99,7 @@ class ApplicationCreate(BaseModel):
     source: Optional[str] = None
     url: Optional[str] = None
     notes: Optional[str] = None
+    resume_id: Optional[int] = None
     work_location: Optional[WorkLocation] = None
     location_address: Optional[str] = None  # City/address for hybrid/onsite jobs
     initial_status: ApplicationStatus = ApplicationStatus.APPLIED  # Initial status for event
@@ -111,6 +113,7 @@ class ApplicationUpdate(BaseModel):
     source: Optional[str] = None
     url: Optional[str] = None
     notes: Optional[str] = None
+    resume_id: Optional[int] = None
     work_location: Optional[WorkLocation] = None
     location_address: Optional[str] = None  # City/address for hybrid/onsite jobs
 
@@ -152,5 +155,20 @@ class Config(BaseModel):
 
     key: str
     value: str
+    updated_at: Optional[datetime] = None
+
+
+class Resume(BaseModel):
+    """Represents a stored resume"""
+
+    id: Optional[int] = None
+    label: str
+    version: int
+    description: Optional[str] = None
+    pdf_blob: bytes
+    file_hash: str
+    extracted_text: Optional[str] = None
+    structured_content: Optional[dict[str, Any]] = None
+    created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
