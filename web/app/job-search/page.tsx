@@ -1,9 +1,8 @@
 "use client";
 
-import { useState, useEffect, Fragment } from "react";
+import { Fragment, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { useJobSearch } from "@/lib/job-search-context";
 import {
   Search,
   Loader2,
@@ -76,17 +75,18 @@ import { jobSearchApi, bannedCompaniesApi } from "@/lib/api";
 import type { JobListing } from "@/lib/types";
 import { SCORE_GOOD, SCORE_MODERATE, getScoreColor } from "@/lib/constants/scoring";
 import {
-  DEFAULT_ENABLED_SOURCES,
   SITE_COLORS,
   formatSiteName,
 } from "@/lib/constants/job-sources";
 import {
   JobSearchToolbar,
   JobFiltersDropdown,
-  DEFAULT_FILTERS,
-  type FilterState,
 } from "@/components/job-search";
-import { Ban, Trash2, AlertOctagon, SlidersHorizontal, Eraser, Download } from "lucide-react";
+import { Ban, Trash2, AlertOctagon, Eraser, Download } from "lucide-react";
+import {
+  useJobSearchStore,
+  type JobSortField,
+} from "@/state/job-search-store";
 
 function formatSalary(min?: number | null, max?: number | null): string | null {
   if (!min && !max) return null;
@@ -158,101 +158,77 @@ function exportJobsToCSV(jobs: JobListing[], filename: string = "job-listings.cs
   URL.revokeObjectURL(url);
 }
 
-type SortField = "title" | "company" | "location" | "date_posted" | "site_source" | "salary" | "llm_score" | "last_seen_at";
-type SortDirection = "asc" | "desc";
-
 const ITEMS_PER_PAGE = 20;
-const FILTERS_STORAGE_KEY = "job-search-filters";
 
 export default function JobSearchPage() {
   const queryClient = useQueryClient();
 
-  // Get global operation state from context
-  const {
-    isSearching,
-    searchProgress,
-    isAnalyzing,
-    analysisProgress,
-    queuedJobIds,
-    analyzingJobId,
-    handleSearch,
-    runAnalysis,
-    handleSearchAndAnalyze,
-    isJobInQueue,
-  } = useJobSearch();
+  const isSearching = useJobSearchStore((state) => state.isSearching);
+  const searchProgress = useJobSearchStore((state) => state.searchProgress);
+  const isAnalyzing = useJobSearchStore((state) => state.isAnalyzing);
+  const analysisProgress = useJobSearchStore((state) => state.analysisProgress);
+  const queuedJobIds = useJobSearchStore((state) => state.queuedJobIds);
+  const analyzingJobId = useJobSearchStore((state) => state.analyzingJobId);
+  const searchQuery = useJobSearchStore((state) => state.searchQuery);
+  const sortField = useJobSearchStore((state) => state.sortField);
+  const sortDirection = useJobSearchStore((state) => state.sortDirection);
+  const filters = useJobSearchStore((state) => state.filters);
+  const enabledSources = useJobSearchStore((state) => state.enabledSources);
+  const expandedJobId = useJobSearchStore((state) => state.expandedJobId);
+  const analyzeCount = useJobSearchStore((state) => state.analyzeCount);
+  const analyzeAll = useJobSearchStore((state) => state.analyzeAll);
+  const currentPage = useJobSearchStore((state) => state.currentPage);
+  const selectedJobIds = useJobSearchStore((state) => state.selectedJobIds);
+  const clearDialogOpen = useJobSearchStore((state) => state.clearDialogOpen);
+  const clearConfirmText = useJobSearchStore((state) => state.clearConfirmText);
+  const clearAnalysisDialogOpen = useJobSearchStore(
+    (state) => state.clearAnalysisDialogOpen
+  );
+  const clearAnalysisConfirmText = useJobSearchStore(
+    (state) => state.clearAnalysisConfirmText
+  );
+  const searchOffset = useJobSearchStore((state) => state.searchOffset);
+  const offsetFilter = useJobSearchStore((state) => state.offsetFilter);
 
-  // Filter state (persisted to localStorage)
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortField, setSortField] = useState<SortField>("llm_score");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
-  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
-  const [enabledSources, setEnabledSources] = useState<Set<string>>(DEFAULT_ENABLED_SOURCES);
-  const [filtersLoaded, setFiltersLoaded] = useState(false);
+  const setSearchQuery = useJobSearchStore((state) => state.setSearchQuery);
+  const setSortField = useJobSearchStore((state) => state.setSortField);
+  const setSortDirection = useJobSearchStore((state) => state.setSortDirection);
+  const updateFilter = useJobSearchStore((state) => state.updateFilter);
+  const selectAllFilters = useJobSearchStore((state) => state.selectAllFilters);
+  const toggleSource = useJobSearchStore((state) => state.toggleSource);
+  const setExpandedJobId = useJobSearchStore((state) => state.setExpandedJobId);
+  const toggleExpandedJob = useJobSearchStore((state) => state.toggleExpandedJob);
+  const setAnalyzeCount = useJobSearchStore((state) => state.setAnalyzeCount);
+  const setAnalyzeAll = useJobSearchStore((state) => state.setAnalyzeAll);
+  const setCurrentPage = useJobSearchStore((state) => state.setCurrentPage);
+  const setSearchOffset = useJobSearchStore((state) => state.setSearchOffset);
+  const setOffsetFilter = useJobSearchStore((state) => state.setOffsetFilter);
+  const toggleJobSelection = useJobSearchStore((state) => state.toggleJobSelection);
+  const toggleSelectAllOnPage = useJobSearchStore(
+    (state) => state.toggleSelectAllOnPage
+  );
+  const clearSelection = useJobSearchStore((state) => state.clearSelection);
+  const setClearDialogOpen = useJobSearchStore((state) => state.setClearDialogOpen);
+  const setClearConfirmText = useJobSearchStore((state) => state.setClearConfirmText);
+  const setClearAnalysisDialogOpen = useJobSearchStore(
+    (state) => state.setClearAnalysisDialogOpen
+  );
+  const setClearAnalysisConfirmText = useJobSearchStore(
+    (state) => state.setClearAnalysisConfirmText
+  );
+  const isJobInQueue = useJobSearchStore((state) => state.isJobInQueue);
+  const handleSearch = useJobSearchStore((state) => state.handleSearch);
+  const runAnalysis = useJobSearchStore((state) => state.runAnalysis);
+  const handleSearchAndAnalyze = useJobSearchStore(
+    (state) => state.handleSearchAndAnalyze
+  );
 
-  // UI-only state (not persisted)
-  const [expandedJobId, setExpandedJobId] = useState<number | null>(null);
-  const [analyzeCount, setAnalyzeCount] = useState(20);
-  const [analyzeAll, setAnalyzeAll] = useState(false);
+  const enabledSourceSet = new Set(enabledSources);
+
   const [notesDialogJob, setNotesDialogJob] = useState<JobListing | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [selectedJobIds, setSelectedJobIds] = useState<Set<number>>(new Set());
-  const [clearDialogOpen, setClearDialogOpen] = useState(false);
-  const [clearConfirmText, setClearConfirmText] = useState("");
-  const [clearAnalysisDialogOpen, setClearAnalysisDialogOpen] = useState(false);
-  const [clearAnalysisConfirmText, setClearAnalysisConfirmText] = useState("");
-
-  // Offset state
-  const [searchOffset, setSearchOffset] = useState(0);
-  const [offsetFilter, setOffsetFilter] = useState<number | "all">("all");
-
-  // Load filters from localStorage on mount
-  useEffect(() => {
-    const saved = localStorage.getItem(FILTERS_STORAGE_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (parsed.searchQuery !== undefined) setSearchQuery(parsed.searchQuery);
-        if (parsed.sortField !== undefined) setSortField(parsed.sortField);
-        if (parsed.sortDirection !== undefined) setSortDirection(parsed.sortDirection);
-        if (parsed.filters !== undefined) {
-          // Merge with defaults to handle new filter fields added over time
-          setFilters({
-            ...DEFAULT_FILTERS,
-            ...parsed.filters,
-            // Deep merge nested objects to preserve new sub-fields
-            analysisStatus: { ...DEFAULT_FILTERS.analysisStatus, ...parsed.filters.analysisStatus },
-            applicationStatus: { ...DEFAULT_FILTERS.applicationStatus, ...parsed.filters.applicationStatus },
-            appliedCompany: { ...DEFAULT_FILTERS.appliedCompany, ...parsed.filters.appliedCompany },
-            visibility: { ...DEFAULT_FILTERS.visibility, ...parsed.filters.visibility },
-            matchQuality: { ...DEFAULT_FILTERS.matchQuality, ...parsed.filters.matchQuality },
-            description: { ...DEFAULT_FILTERS.description, ...parsed.filters.description },
-          });
-        }
-        if (parsed.enabledSources !== undefined) setEnabledSources(new Set(parsed.enabledSources));
-      } catch {
-        // Ignore parse errors
-      }
-    }
-    setFiltersLoaded(true);
-  }, []);
-
-  // Save filters to localStorage when they change
-  useEffect(() => {
-    if (!filtersLoaded) return; // Don't save until initial load complete
-    localStorage.setItem(
-      FILTERS_STORAGE_KEY,
-      JSON.stringify({
-        searchQuery,
-        sortField,
-        sortDirection,
-        filters,
-        enabledSources: [...enabledSources],
-      })
-    );
-  }, [filtersLoaded, searchQuery, sortField, sortDirection, filters, enabledSources]);
 
   // Fetch keywords
-  const { data: keywordsData, isLoading: isLoadingKeywords } = useQuery({
+  const { data: keywordsData } = useQuery({
     queryKey: ["job-search-keywords"],
     queryFn: jobSearchApi.getKeywords,
   });
@@ -278,7 +254,7 @@ export default function JobSearchPage() {
   });
 
   // Auto-sync applied status on load (runs once when results are loaded)
-  const { data: syncResult, isFetching: isSyncing } = useQuery({
+  const { isFetching: isSyncing } = useQuery({
     queryKey: ["job-search-sync-applied"],
     queryFn: async () => {
       const result = await jobSearchApi.syncAppliedStatus();
@@ -361,7 +337,7 @@ export default function JobSearchPage() {
       toast.success(data.message || "All job listings cleared");
       setClearDialogOpen(false);
       setClearConfirmText("");
-      setSelectedJobIds(new Set());
+      clearSelection();
     },
     onError: (error) => {
       toast.error(`Failed to clear results: ${error.message}`);
@@ -377,7 +353,7 @@ export default function JobSearchPage() {
       toast.success(data.message || "Analysis cleared");
       setClearAnalysisDialogOpen(false);
       setClearAnalysisConfirmText("");
-      setSelectedJobIds(new Set());
+      clearSelection();
     },
     onError: (error) => {
       toast.error(`Failed to clear analysis: ${error.message}`);
@@ -390,7 +366,7 @@ export default function JobSearchPage() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["job-search-results"] });
       toast.success(data.message);
-      setSelectedJobIds(new Set());
+      clearSelection();
     },
     onError: (error) => {
       toast.error(`Failed to hide jobs: ${error.message}`);
@@ -402,7 +378,7 @@ export default function JobSearchPage() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["job-search-results"] });
       toast.success(data.message);
-      setSelectedJobIds(new Set());
+      clearSelection();
     },
     onError: (error) => {
       toast.error(`Failed to unhide jobs: ${error.message}`);
@@ -414,7 +390,7 @@ export default function JobSearchPage() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["job-search-results"] });
       toast.success(data.message);
-      setSelectedJobIds(new Set());
+      clearSelection();
     },
     onError: (error) => {
       toast.error(`Failed to mark jobs as applied: ${error.message}`);
@@ -426,7 +402,7 @@ export default function JobSearchPage() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["job-search-results"] });
       toast.success(data.message);
-      setSelectedJobIds(new Set());
+      clearSelection();
     },
     onError: (error) => {
       toast.error(`Failed to unmark jobs: ${error.message}`);
@@ -439,7 +415,7 @@ export default function JobSearchPage() {
       queryClient.invalidateQueries({ queryKey: ["job-search-results"] });
       queryClient.invalidateQueries({ queryKey: ["job-search-analysis-status"] });
       toast.success(data.message);
-      setSelectedJobIds(new Set());
+      clearSelection();
     },
     onError: (error) => {
       toast.error(`Failed to delete jobs: ${error.message}`);
@@ -460,12 +436,12 @@ export default function JobSearchPage() {
   // Handle LLM analysis
   const handleAnalyze = async () => {
     const limit = analyzeAll ? 0 : analyzeCount; // 0 means all
-    await runAnalysis({ limit });
+    await runAnalysis(queryClient, { limit });
   };
 
   // Analyze a single job (force re-analyze)
   const handleAnalyzeSingle = async (jobId: number) => {
-    await runAnalysis({ jobIds: [jobId] });
+    await runAnalysis(queryClient, { jobIds: [jobId] });
   };
 
   // Check if job has valid description for analysis (at least 50 chars)
@@ -484,7 +460,7 @@ export default function JobSearchPage() {
       toast.error("No analyzed jobs to re-analyze");
       return;
     }
-    await runAnalysis({ jobIds: analyzedJobIds });
+    await runAnalysis(queryClient, { jobIds: analyzedJobIds });
   };
 
   // Filter and sort jobs using multi-category aggregation
@@ -547,7 +523,7 @@ export default function JobSearchPage() {
     });
 
     // Filter by enabled sources
-    filtered = filtered.filter((job) => enabledSources.has(job.site_source));
+    filtered = filtered.filter((job) => enabledSourceSet.has(job.site_source));
 
     // Filter by offset
     if (offsetFilter !== "all") {
@@ -593,44 +569,9 @@ export default function JobSearchPage() {
     currentPage * ITEMS_PER_PAGE
   );
 
-  // Selection helpers
-  const toggleJobSelection = (jobId: number) => {
-    setSelectedJobIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(jobId)) {
-        next.delete(jobId);
-      } else {
-        next.add(jobId);
-      }
-      return next;
-    });
-  };
-
   const pageJobIds = paginatedJobs.filter((job) => job.id).map((job) => job.id!);
   const allOnPageSelected = pageJobIds.length > 0 && pageJobIds.every((id) => selectedJobIds.has(id));
   const someOnPageSelected = pageJobIds.some((id) => selectedJobIds.has(id));
-
-  const toggleSelectAllOnPage = () => {
-    if (allOnPageSelected) {
-      // Deselect all on page
-      setSelectedJobIds((prev) => {
-        const next = new Set(prev);
-        pageJobIds.forEach((id) => next.delete(id));
-        return next;
-      });
-    } else {
-      // Select all on page
-      setSelectedJobIds((prev) => {
-        const next = new Set(prev);
-        pageJobIds.forEach((id) => next.add(id));
-        return next;
-      });
-    }
-  };
-
-  const clearSelection = () => {
-    setSelectedJobIds(new Set());
-  };
 
   // Analyze selected jobs
   const handleAnalyzeSelected = async () => {
@@ -638,8 +579,8 @@ export default function JobSearchPage() {
       toast.error("No jobs selected");
       return;
     }
-    await runAnalysis({ jobIds: [...selectedJobIds] });
-    setSelectedJobIds(new Set()); // Clear selection after analysis
+    await runAnalysis(queryClient, { jobIds: [...selectedJobIds] });
+    clearSelection();
   };
 
   // Clear analysis from selected jobs
@@ -651,41 +592,11 @@ export default function JobSearchPage() {
     clearAnalysisMutation.mutate([...selectedJobIds]);
   };
 
-  // Update a specific filter option and reset to page 1
-  const updateFilter = <K extends keyof FilterState>(
-    category: K,
-    option: keyof FilterState[K],
-    value: boolean
-  ) => {
-    setFilters((prev) => ({
-      ...prev,
-      [category]: {
-        ...prev[category],
-        [option]: value,
-      },
-    }));
-    setCurrentPage(1);
-  };
-
-  // Select all filters (used by JobFiltersDropdown callback)
-  const selectAllFilters = () => {
-    setFilters({
-      analysisStatus: { analyzed: true, unanalyzed: true },
-      applicationStatus: { applied: true, unapplied: true },
-      appliedCompany: { applied: true, notApplied: true },
-      visibility: { visible: true, hidden: true },
-      matchQuality: { good: true, moderate: true, poor: true, mismatch: true },
-      description: { hasDescription: true, noDescription: true },
-    });
-    setCurrentPage(1);
-  };
-
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(e.target.value);
-    setCurrentPage(1);
   };
 
-  const handleSort = (field: SortField) => {
+  const handleSort = (field: JobSortField) => {
     if (sortField === field) {
       setSortDirection(sortDirection === "asc" ? "desc" : "asc");
     } else {
@@ -694,23 +605,25 @@ export default function JobSearchPage() {
     }
   };
 
-  const SortableHeader = ({ field, children }: { field: SortField; children: React.ReactNode }) => (
-    <TableHead className="cursor-pointer select-none hover:bg-muted/50" onClick={() => handleSort(field)}>
+  const renderSortableHeader = (field: JobSortField, label: React.ReactNode) => (
+    <TableHead
+      className="cursor-pointer select-none hover:bg-muted/50"
+      onClick={() => handleSort(field)}
+    >
       <div className="flex items-center gap-2">
-        {children}
+        {label}
         {sortField === field ? (
-          sortDirection === "asc" ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />
+          sortDirection === "asc" ? (
+            <ArrowUp className="h-4 w-4" />
+          ) : (
+            <ArrowDown className="h-4 w-4" />
+          )
         ) : (
           <ArrowUpDown className="h-4 w-4 opacity-50" />
         )}
       </div>
     </TableHead>
   );
-
-  const toggleExpanded = (jobId: number | null | undefined) => {
-    if (jobId === null || jobId === undefined) return;
-    setExpandedJobId(expandedJobId === jobId ? null : jobId);
-  };
 
   return (
     <TooltipProvider>
@@ -722,22 +635,19 @@ export default function JobSearchPage() {
             <JobSearchToolbar
               isSearching={isSearching}
               hasKeywords={!!hasKeywords}
-              enabledSources={enabledSources}
+              enabledSources={enabledSourceSet}
               onSourceToggle={(sourceId, enabled) => {
-                        setEnabledSources((prev) => {
-                          const next = new Set(prev);
-                  if (enabled) next.add(sourceId);
-                  else next.delete(sourceId);
-                          return next;
-                        });
-                        setCurrentPage(1);
-                      }}
+                toggleSource(sourceId, enabled);
+              }}
               onSearch={() => {
-                handleSearch([...enabledSources], searchOffset);
+                handleSearch(queryClient, { sites: enabledSources, offset: searchOffset });
                 queryClient.invalidateQueries({ queryKey: ["job-search-offsets"] });
               }}
               onSearchAndAnalyze={() => {
-                handleSearchAndAnalyze([...enabledSources], searchOffset);
+                handleSearchAndAnalyze(queryClient, {
+                  sites: enabledSources,
+                  offset: searchOffset,
+                });
                 queryClient.invalidateQueries({ queryKey: ["job-search-offsets"] });
               }}
               offset={searchOffset}
@@ -1066,22 +976,22 @@ export default function JobSearchPage() {
                               ref={(el) => {
                                 if (el) el.indeterminate = someOnPageSelected && !allOnPageSelected;
                               }}
-                              onChange={toggleSelectAllOnPage}
+                              onChange={() => toggleSelectAllOnPage(pageJobIds)}
                               className="h-4 w-4 rounded border-gray-300 cursor-pointer"
                               title="Select all on page"
                             />
                           </TableHead>
                           <TableHead className="w-8"></TableHead>
                           <TableHead className="w-16 text-muted-foreground">ID</TableHead>
-                          <SortableHeader field="llm_score">Score</SortableHeader>
+                          {renderSortableHeader("llm_score", "Score")}
                           <TableHead>Skills</TableHead>
-                          <SortableHeader field="title">Title</SortableHeader>
-                          <SortableHeader field="company">Company</SortableHeader>
-                          <SortableHeader field="location">Location</SortableHeader>
-                          <SortableHeader field="date_posted">Posted</SortableHeader>
-                          <SortableHeader field="site_source">Source</SortableHeader>
-                          <SortableHeader field="salary">Salary</SortableHeader>
-                          <SortableHeader field="last_seen_at">Updated</SortableHeader>
+                          {renderSortableHeader("title", "Title")}
+                          {renderSortableHeader("company", "Company")}
+                          {renderSortableHeader("location", "Location")}
+                          {renderSortableHeader("date_posted", "Posted")}
+                          {renderSortableHeader("site_source", "Source")}
+                          {renderSortableHeader("salary", "Salary")}
+                          {renderSortableHeader("last_seen_at", "Updated")}
                           <TableHead className="w-24">Actions</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -1094,7 +1004,7 @@ export default function JobSearchPage() {
                               } ${job.llm_notes ? "cursor-pointer hover:bg-muted/50" : ""} ${
                                 job.id && selectedJobIds.has(job.id) ? "bg-violet-50 dark:bg-violet-950/20" : ""
                               }`}
-                              onClick={() => job.llm_notes && toggleExpanded(job.id)}
+                              onClick={() => job.llm_notes && toggleExpandedJob(job.id)}
                             >
                               <TableCell className="w-10" onClick={(e) => e.stopPropagation()}>
                                 {job.id && (
@@ -1459,7 +1369,7 @@ export default function JobSearchPage() {
                                             </Button>
                                           </TooltipTrigger>
                                           <TooltipContent>
-                                            Ban "{job.company}" - hides all their jobs and excludes from future searches
+                                            Ban &quot;{job.company}&quot; - hides all their jobs and excludes from future searches
                                           </TooltipContent>
                                         </Tooltip>
                                       </div>

@@ -1,9 +1,11 @@
-import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
-import { parseISO, format } from "date-fns"
+import { format, parseISO } from "date-fns";
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+export * from "./sse-stream";
 
 export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
+  return twMerge(clsx(inputs));
 }
 
 /**
@@ -15,9 +17,13 @@ export function parseLocalDate(dateString: string): Date {
 }
 
 /**
- * Format a date string for display
+ * Format a date string for display.
  */
-export function formatDate(dateString: string, formatStr: string = "MMM d, yyyy"): string {
+export function formatDate(
+  dateString: string,
+  formatStr: string = "MMM d, yyyy"
+): string {
   const date = parseLocalDate(dateString);
   return format(date, formatStr);
 }
+

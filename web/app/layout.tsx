@@ -3,8 +3,6 @@ import { Inter } from "next/font/google";
 import "./globals.css";
 import { QueryProvider } from "@/lib/query-provider";
 import { ThemeProvider } from "@/lib/theme-provider";
-import { SidebarProvider } from "@/lib/sidebar-context";
-import { JobSearchProvider } from "@/lib/job-search-context";
 import { Sidebar } from "@/components/layout/sidebar";
 import { MainContent } from "@/components/layout/main-content";
 import { Toaster } from "@/components/ui/sonner";
@@ -34,15 +32,11 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <QueryProvider>
-            <JobSearchProvider>
-              <SidebarProvider>
-                <div className="flex h-screen bg-background overflow-hidden">
-                  <Sidebar />
-                  <MainContent>{children}</MainContent>
-                </div>
-              </SidebarProvider>
+            <div className="flex h-screen bg-background overflow-hidden">
+              <Sidebar />
+              <MainContent>{children}</MainContent>
+            </div>
               <Toaster />
-            </JobSearchProvider>
           </QueryProvider>
         </ThemeProvider>
       </body>

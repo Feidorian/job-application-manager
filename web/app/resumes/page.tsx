@@ -20,7 +20,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { applicationsApi, resumeApi } from "@/lib/api";
 import type { Resume } from "@/lib/types";
-import { getAvailableLabels, getVisibleGroups, useResumesStore } from "@/lib/stores/resumes-store";
+import {
+  getAvailableLabels,
+  getVisibleGroups,
+  useResumesStore,
+} from "@/state/resumes-store";
 
 export default function ResumesPage() {
   const queryClient = useQueryClient();

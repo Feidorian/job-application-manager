@@ -15,7 +15,7 @@ import {
   Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useSidebar } from "@/lib/sidebar-context";
+import { useUiPreferencesStore } from "@/state/ui-preferences-store";
 import {
   Tooltip,
   TooltipContent,
@@ -38,7 +38,7 @@ const navigation = [
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { isCollapsed } = useSidebar();
+  const isCollapsed = useUiPreferencesStore((state) => state.sidebarCollapsed);
 
   return (
     <TooltipProvider delayDuration={0}>

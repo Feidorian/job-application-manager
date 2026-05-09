@@ -31,8 +31,11 @@ import { ApplicationCard } from "./application-card";
 import {
   type Application,
   type ApplicationStatus,
-  statusLabels,
 } from "@/lib/types";
+import {
+  useApplicationsStore,
+  type ApplicationsDateFilter,
+} from "@/state/applications-store";
 
 const allStatuses: ApplicationStatus[] = [
   "applied",
@@ -46,13 +49,14 @@ const allStatuses: ApplicationStatus[] = [
   "scam",
 ];
 
-type DateFilter = "all" | "today" | "this_week";
-
 export function KanbanBoard() {
   const queryClient = useQueryClient();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
-  const [showDeleted, setShowDeleted] = useState(false);
+  const searchQuery = useApplicationsStore((state) => state.searchQuery);
+  const dateFilter = useApplicationsStore((state) => state.dateFilter);
+  const showDeleted = useApplicationsStore((state) => state.showDeleted);
+  const setSearchQuery = useApplicationsStore((state) => state.setSearchQuery);
+  const setDateFilter = useApplicationsStore((state) => state.setDateFilter);
+  const setShowDeleted = useApplicationsStore((state) => state.setShowDeleted);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [validDropTargets, setValidDropTargets] = useState<Set<ApplicationStatus>>(new Set());
 
@@ -89,7 +93,7 @@ export function KanbanBoard() {
       queryClient.invalidateQueries({ queryKey: ["applications"] });
       toast.success("Status updated successfully");
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       const message = error.message || "Failed to update status";
 
       // Check if it's a validation error about invalid transitions
@@ -209,7 +213,7 @@ export function KanbanBoard() {
       // Optimistic update
       queryClient.setQueryData(
         ["applications", { all: showDeleted }],
-        (old: any) => {
+        (old: { applications: Application[] } | undefined) => {
           if (!old) return old;
           return {
             ...old,
@@ -263,7 +267,7 @@ export function KanbanBoard() {
         />
         <Select
           value={dateFilter}
-          onValueChange={(value: DateFilter) => setDateFilter(value)}
+          onValueChange={(value: ApplicationsDateFilter) => setDateFilter(value)}
         >
           <SelectTrigger className="w-40">
             <SelectValue placeholder="Filter by date" />

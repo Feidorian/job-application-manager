@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { immer } from "zustand/middleware/immer";
 
 import type { Resume } from "@/lib/types";
 
@@ -137,63 +138,69 @@ export const selectVisibleGroups = (state: ResumesStoreState): ResumeGroup[] =>
 
 export const useResumesStore = create<ResumesStoreState>()(
   persist(
-    (set, get) => ({
-      resumes: [],
-      searchQuery: "",
-      selectedLabelFilter: "all",
-      expandedGroups: {},
-      selectedResumeId: null,
-      formMode: null,
+    immer((set, get) => ({
+        resumes: [],
+        searchQuery: "",
+        selectedLabelFilter: "all",
+        expandedGroups: {},
+        selectedResumeId: null,
+        formMode: null,
 
-      setResumes: (resumes) =>
-        set((state) => {
-          if (state.resumes === resumes) {
-            return state;
+        setResumes: (resumes) =>
+          set((state) => {
+            if (state.resumes === resumes) {
+              return;
+            }
+            state.resumes = resumes;
+          }),
+        setSearchQuery: (searchQuery) =>
+          set((state) => {
+            state.searchQuery = searchQuery;
+          }),
+        setSelectedLabelFilter: (selectedLabelFilter) =>
+          set((state) => {
+            state.selectedLabelFilter = selectedLabelFilter;
+          }),
+        toggleGroupExpanded: (label) =>
+          set((state) => {
+            state.expandedGroups[label] = !state.expandedGroups[label];
+          }),
+        setGroupExpanded: (label, expanded) =>
+          set((state) => {
+            state.expandedGroups[label] = expanded;
+          }),
+        setSelectedResumeId: (selectedResumeId) =>
+          set((state) => {
+            state.selectedResumeId = selectedResumeId;
+          }),
+        setFormMode: (formMode) =>
+          set((state) => {
+            state.formMode = formMode;
+          }),
+        clearUiState: () =>
+          set((state) => {
+            state.searchQuery = "";
+            state.selectedLabelFilter = "all";
+            state.selectedResumeId = null;
+            state.formMode = null;
+          }),
+        getNextVersionForLabel: (label) => {
+          const normalizedLabel = normalize(label);
+          if (!normalizedLabel) {
+            return 1;
           }
-          return { resumes };
-        }),
-      setSearchQuery: (searchQuery) => set({ searchQuery }),
-      setSelectedLabelFilter: (selectedLabelFilter) => set({ selectedLabelFilter }),
-      toggleGroupExpanded: (label) =>
-        set((state) => ({
-          expandedGroups: {
-            ...state.expandedGroups,
-            [label]: !state.expandedGroups[label],
-          },
-        })),
-      setGroupExpanded: (label, expanded) =>
-        set((state) => ({
-          expandedGroups: {
-            ...state.expandedGroups,
-            [label]: expanded,
-          },
-        })),
-      setSelectedResumeId: (selectedResumeId) => set({ selectedResumeId }),
-      setFormMode: (formMode) => set({ formMode }),
-      clearUiState: () =>
-        set({
-          searchQuery: "",
-          selectedLabelFilter: "all",
-          selectedResumeId: null,
-          formMode: null,
-        }),
-      getNextVersionForLabel: (label) => {
-        const normalizedLabel = normalize(label);
-        if (!normalizedLabel) {
-          return 1;
-        }
 
-        const matches = get().resumes.filter(
-          (resume) => normalize(resume.label) === normalizedLabel
-        );
+          const matches = get().resumes.filter(
+            (resume) => normalize(resume.label) === normalizedLabel
+          );
 
-        if (matches.length === 0) {
-          return 1;
-        }
+          if (matches.length === 0) {
+            return 1;
+          }
 
-        return Math.max(...matches.map((resume) => resume.version)) + 1;
-      },
-    }),
+          return Math.max(...matches.map((resume) => resume.version)) + 1;
+        },
+      })),
     {
       name: "jam-resumes-store",
       storage: createJSONStorage(() => localStorage),

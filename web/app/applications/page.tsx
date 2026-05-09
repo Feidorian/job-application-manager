@@ -1,30 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import { Table, LayoutGrid } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { ApplicationsTable } from "@/components/applications/applications-table";
 import { KanbanBoard } from "@/components/applications/kanban-board";
 import { Button } from "@/components/ui/button";
-
-type ViewMode = "table" | "kanban";
+import { useApplicationsStore } from "@/state/applications-store";
 
 export default function ApplicationsPage() {
-  const [viewMode, setViewMode] = useState<ViewMode>("table");
-
-  // Load view preference from localStorage on mount
-  useEffect(() => {
-    const savedView = localStorage.getItem("applications-view-mode") as ViewMode;
-    if (savedView && (savedView === "table" || savedView === "kanban")) {
-      setViewMode(savedView);
-    }
-  }, []);
-
-  // Save view preference to localStorage when it changes
-  const handleViewChange = (mode: ViewMode) => {
-    setViewMode(mode);
-    localStorage.setItem("applications-view-mode", mode);
-  };
+  const viewMode = useApplicationsStore((state) => state.viewMode);
+  const setViewMode = useApplicationsStore((state) => state.setViewMode);
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -36,7 +21,7 @@ export default function ApplicationsPage() {
           <Button
             variant={viewMode === "table" ? "default" : "ghost"}
             size="sm"
-            onClick={() => handleViewChange("table")}
+            onClick={() => setViewMode("table")}
             className="gap-2"
           >
             <Table className="h-4 w-4" />
@@ -45,7 +30,7 @@ export default function ApplicationsPage() {
           <Button
             variant={viewMode === "kanban" ? "default" : "ghost"}
             size="sm"
-            onClick={() => handleViewChange("kanban")}
+            onClick={() => setViewMode("kanban")}
             className="gap-2"
           >
             <LayoutGrid className="h-4 w-4" />

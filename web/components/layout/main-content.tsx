@@ -2,14 +2,14 @@
 
 import { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { useSidebar } from "@/lib/sidebar-context";
+import { useUiPreferencesStore } from "@/state/ui-preferences-store";
 
 interface MainContentProps {
   children: ReactNode;
 }
 
 export function MainContent({ children }: MainContentProps) {
-  const { isCollapsed } = useSidebar();
+  const isCollapsed = useUiPreferencesStore((state) => state.sidebarCollapsed);
 
   return (
     <main

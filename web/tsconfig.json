@@ -19,7 +19,16 @@
       }
     ],
     "paths": {
-      "@/*": ["./*"]
+      "@/*": ["./*"],
+      "@/lib/*": ["./*"],
+      "@/types": ["./utils/types.ts"],
+      "@/constants": ["./utils/constants/index.ts"],
+      "@/constants/*": ["./utils/constants/*"],
+      "@/lib/types": ["./utils/types.ts"],
+      "@/lib/constants": ["./utils/constants/index.ts"],
+      "@/lib/constants/*": ["./utils/constants/*"],
+      "@/lib/query-provider": ["./providers/query-provider.tsx"],
+      "@/lib/theme-provider": ["./providers/theme-provider.tsx"]
     }
   },
   "include": [

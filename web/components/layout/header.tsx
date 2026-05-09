@@ -3,7 +3,7 @@
 import { Plus, PanelLeft, PanelLeftClose } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { useSidebar } from "@/lib/sidebar-context";
+import { useUiPreferencesStore } from "@/state/ui-preferences-store";
 import {
   Tooltip,
   TooltipContent,
@@ -19,7 +19,8 @@ interface HeaderProps {
 }
 
 export function Header({ title, description, badge, children }: HeaderProps) {
-  const { isCollapsed, toggle } = useSidebar();
+  const isCollapsed = useUiPreferencesStore((state) => state.sidebarCollapsed);
+  const toggle = useUiPreferencesStore((state) => state.toggleSidebarCollapsed);
 
   return (
     <header className="shrink-0 flex items-center justify-between border-b bg-card px-6 py-4">

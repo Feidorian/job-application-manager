@@ -66,6 +66,10 @@ import {
   type WorkLocation,
 } from "@/lib/types";
 import { cn, formatDate } from "@/lib/utils";
+import {
+  useApplicationsStore,
+  type ApplicationsDateFilter,
+} from "@/state/applications-store";
 
 const allStatuses: ApplicationStatus[] = [
   "applied",
@@ -79,18 +83,19 @@ const allStatuses: ApplicationStatus[] = [
   "scam",
 ];
 
-type SortField = "company" | "position" | "status" | "location" | "applied_at" | "source";
-type SortDirection = "asc" | "desc";
-type DateFilter = "all" | "today" | "this_week";
-
 export function ApplicationsTable() {
   const queryClient = useQueryClient();
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [showDeleted, setShowDeleted] = useState(false);
-  const [sortField, setSortField] = useState<SortField>("applied_at");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+  const statusFilter = useApplicationsStore((state) => state.statusFilter);
+  const dateFilter = useApplicationsStore((state) => state.dateFilter);
+  const searchQuery = useApplicationsStore((state) => state.searchQuery);
+  const showDeleted = useApplicationsStore((state) => state.showDeleted);
+  const sortField = useApplicationsStore((state) => state.sortField);
+  const sortDirection = useApplicationsStore((state) => state.sortDirection);
+  const setStatusFilter = useApplicationsStore((state) => state.setStatusFilter);
+  const setDateFilter = useApplicationsStore((state) => state.setDateFilter);
+  const setSearchQuery = useApplicationsStore((state) => state.setSearchQuery);
+  const setShowDeleted = useApplicationsStore((state) => state.setShowDeleted);
+  const handleSort = useApplicationsStore((state) => state.handleSort);
   const [fileViewerApp, setFileViewerApp] = useState<Application | null>(null);
   const [appToPermanentlyDelete, setAppToPermanentlyDelete] = useState<Application | null>(null);
 
@@ -150,15 +155,6 @@ export function ApplicationsTable() {
       setAppToPermanentlyDelete(null);
     },
   });
-
-  const handleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortDirection(sortDirection === "asc" ? "desc" : "asc");
-    } else {
-      setSortField(field);
-      setSortDirection("asc");
-    }
-  };
 
   const isTodayCheck = (date: string) => {
     return isToday(parseISO(date));
@@ -247,7 +243,10 @@ export function ApplicationsTable() {
             ))}
           </SelectContent>
         </Select>
-        <Select value={dateFilter} onValueChange={(value: DateFilter) => setDateFilter(value)}>
+        <Select
+          value={dateFilter}
+          onValueChange={(value: ApplicationsDateFilter) => setDateFilter(value)}
+        >
           <SelectTrigger className="w-40">
             <SelectValue placeholder="Filter by date" />
           </SelectTrigger>
