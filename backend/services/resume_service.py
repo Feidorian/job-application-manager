@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from typing import Optional
 
-from backend.db.resume_table import ResumeTable
+from backend.db.tables.resume_table import ResumeTable
 from backend.models import Resume
 
 

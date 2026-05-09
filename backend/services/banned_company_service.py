@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from backend.models import BannedCompany
-from backend.db.banned_company_table import BannedCompanyTable
+from backend.db.tables.banned_company_table import BannedCompanyTable
 
 
 class BannedCompanyService:

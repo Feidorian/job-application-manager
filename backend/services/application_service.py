@@ -7,9 +7,9 @@ from typing import Optional
 
 from backend.constants.enums import ApplicationStatus
 from backend.models import Application, ApplicationCreate, ApplicationEvent, ApplicationUpdate, StatusChange
-from backend.db.application_table import ApplicationTable
-from backend.db.company_table import CompanyTable
-from backend.db.event_table import EventTable
+from backend.db.tables.application_table import ApplicationTable
+from backend.db.tables.company_table import CompanyTable
+from backend.db.tables.event_table import EventTable
 
 
 class ApplicationService:

@@ -7,8 +7,8 @@ from typing import Optional
 
 from backend.constants.enums import GoalType
 from backend.models import Goal
-from backend.db.application_table import ApplicationTable
-from backend.db.goal_table import GoalTable
+from backend.db.tables.application_table import ApplicationTable
+from backend.db.tables.goal_table import GoalTable
 
 
 class GoalService:

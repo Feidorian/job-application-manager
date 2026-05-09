@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from backend.models import Company, CompanyAlias
-from backend.db.company_table import CompanyTable
+from backend.db.tables.company_table import CompanyTable
 
 
 class CompanyService:

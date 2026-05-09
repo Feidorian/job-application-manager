@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.db.schema import init_db
+from backend.db.db import init_db
 
 from backend.routes import applications, stats, companies, config, goals, notes, backup, banned, files, banned_sources, llm, job_search, resumes
 

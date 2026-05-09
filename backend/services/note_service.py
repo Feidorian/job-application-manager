@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Optional
 
 from backend.models import Note, Application
-from backend.db.note_table import NoteTable
-from backend.db.application_table import ApplicationTable
+from backend.db.tables.note_table import NoteTable
+from backend.db.tables.application_table import ApplicationTable
 
 
 class NoteService:

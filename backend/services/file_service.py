@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from backend.models import ApplicationFile
-from backend.db.file_table import FileTable
+from backend.db.tables.file_table import FileTable
 
 
 # Configuration

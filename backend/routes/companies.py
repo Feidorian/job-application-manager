@@ -130,7 +130,7 @@ def delete_alias(company_id: int, alias_id: int):
         raise HTTPException(status_code=404, detail=f"Alias #{alias_id} not found")
 
     # Delete alias using table directly
-    from backend.db.company_table import CompanyTable
+    from backend.db.tables.company_table import CompanyTable
     table = CompanyTable()
     table.delete_alias(alias_id)
 

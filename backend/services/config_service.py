@@ -6,7 +6,7 @@ from typing import Any, Optional
 import json
 
 from backend.models import Config
-from backend.db.config_table import ConfigTable
+from backend.db.tables.config_table import ConfigTable
 
 
 class ConfigService:
